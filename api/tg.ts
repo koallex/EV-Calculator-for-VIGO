@@ -225,23 +225,46 @@ async function handleNearby(req: any, res: any) {
 
     const candidates: Cand[] = [];
     for (const g of groups) {
-      const glat = Number(g.lat ?? g.latitude);
-      const glon = Number(g.lon ?? g.longitude);
+      const poles = Array.isArray(g.poles) ? g.poles : Array.isArray(g.stations) ? g.stations : [];
+      // EVRACE: coordinates live on poles (lat/lng), not on the group
+      let glat = Number(g.lat ?? g.latitude);
+      let glon = Number(g.lon ?? g.lng ?? g.longitude);
+      if (!Number.isFinite(glat) || !Number.isFinite(glon)) {
+        for (const p of poles) {
+          const plat = Number(p.lat ?? p.latitude);
+          const plon = Number(p.lng ?? p.lon ?? p.longitude);
+          if (Number.isFinite(plat) && Number.isFinite(plon)) {
+            glat = plat;
+            glon = plon;
+            break;
+          }
+        }
+      }
       if (!Number.isFinite(glat) || !Number.isFinite(glon)) continue;
+
       const d = haversineKm(lat, lon, glat, glon);
       if (d > radiusKm) continue;
 
       const op = String(g.operator || g.aggregator || '').toLowerCase();
-      if (operatorFilter.length && !operatorFilter.some((f) => op.includes(f))) continue;
+      if (operatorFilter.length && !operatorFilter.some((f) => op.includes(f) || String(g.aggregator || '').toLowerCase().includes(f))) {
+        continue;
+      }
 
-      const poles = Array.isArray(g.poles) ? g.poles : Array.isArray(g.stations) ? g.stations : [];
       const extIds: { op: string; id: string }[] = [];
       for (const p of poles) {
         const ext = String(p.external_id || '').trim();
         if (!ext) continue;
         const pop = String(p.operator || op).toLowerCase();
-        const liveOp = LIVE_OPERATORS.find((x) => pop.includes(x));
-        if (liveOp) extIds.push({ op: liveOp, id: ext });
+        const agg = String(p.aggregator || g.aggregator || '').toLowerCase();
+        // Live feed key: prefer known LIVE_OPERATORS from operator or aggregator
+        const liveOp =
+          LIVE_OPERATORS.find((x) => pop.includes(x)) ||
+          LIVE_OPERATORS.find((x) => agg.includes(x)) ||
+          (LIVE_OPERATORS.includes(op as any) ? op : null);
+        if (!liveOp) continue;
+        if (!extIds.some((e) => e.id === ext && e.op === liveOp)) {
+          extIds.push({ op: liveOp, id: ext });
+        }
       }
 
       const powerRaw = [
@@ -249,7 +272,7 @@ async function handleNearby(req: any, res: any) {
         g.ccs_power,
         g.dc_power,
         g.gbt_power,
-        ...poles.map((p: any) => p.power_kw ?? p.power ?? p.kw),
+        ...poles.map((p: any) => p.dc_power ?? p.power_kw ?? p.power ?? p.kw ?? p.ac_power),
       ]
         .map((v) => Number(v))
         .filter((v) => Number.isFinite(v) && v > 0);
@@ -258,13 +281,16 @@ async function handleNearby(req: any, res: any) {
         continue;
       }
 
+      // Skip groups with no live external ids — cannot verify free status
+      if (!extIds.length) continue;
+
       candidates.push({
         id: String(g.location_id ?? g.slug ?? `${glat},${glon}`),
         name: g.location_name || [g.city, g.address].filter(Boolean).join(', ') || 'Станция',
         address: [g.city, g.address].filter(Boolean).join(', ') || '',
         lat: glat,
         lon: glon,
-        operator: g.operator || g.aggregator || '',
+        operator: g.operator || g.aggregator || poles[0]?.operator || '',
         distanceKm: d,
         powerKw,
         externalIds: extIds,
@@ -272,7 +298,7 @@ async function handleNearby(req: any, res: any) {
     }
 
     candidates.sort((a, b) => a.distanceKm - b.distanceKm);
-    const near = candidates.slice(0, Math.max(limit * 4, 20));
+    const near = candidates.slice(0, Math.max(limit * 5, 30));
 
     const byOp: Record<string, string[]> = {};
     for (const c of near) {
@@ -283,6 +309,71 @@ async function handleNearby(req: any, res: any) {
     }
 
     const liveByExt = new Map<string, { free: number; total: number; matched: string }>();
+
+    const consumePole = (pole: any) => {
+      const ext = String(pole.external_id || '').trim();
+      if (!ext) return;
+      let free = 0;
+      let total = 0;
+      let matched = 'CCS';
+
+      // New EVRACE shape: connectors[{label, status}]
+      const connectorsArr = Array.isArray(pole.connectors) ? pole.connectors : [];
+      if (connectorsArr.length) {
+        for (const c of connectorsArr) {
+          const label = c.label ?? c.type ?? c.gun_type;
+          const status = c.status ?? c.rawStatus;
+          if (!label) continue;
+          const ccs = isCcs(label);
+          const gbt = isGbt(label);
+          const want =
+            (connectors.includes('ccs2') && ccs) ||
+            (connectors.includes('gbt') && gbt) ||
+            (connectors.includes('type2') && /type\s*2|type2/i.test(String(label))) ||
+            connectors.length === 0;
+          if (!want) continue;
+          total += 1;
+          if (isFree(status)) {
+            free += 1;
+            matched = ccs ? 'CCS' : gbt ? 'GB/T' : 'DC';
+          }
+        }
+      } else {
+        // Legacy gun1..gun4
+        const guns = [
+          { type: pole.gun1_type, status: pole.gun1_status },
+          { type: pole.gun2_type, status: pole.gun2_status },
+          { type: pole.gun3_type, status: pole.gun3_status },
+          { type: pole.gun4_type, status: pole.gun4_status },
+        ];
+        for (const g of guns) {
+          if (!g.type) continue;
+          const ccs = isCcs(g.type);
+          const gbt = isGbt(g.type);
+          const want =
+            (connectors.includes('ccs2') && ccs) ||
+            (connectors.includes('gbt') && gbt) ||
+            connectors.length === 0;
+          if (!want) continue;
+          total += 1;
+          if (isFree(g.status)) {
+            free += 1;
+            matched = ccs ? 'CCS' : gbt ? 'GB/T' : 'DC';
+          }
+        }
+        // pole-level status fallback
+        if (total === 0 && isFree(pole.status)) {
+          free = 1;
+          total = 1;
+        }
+      }
+
+      if (total > 0) {
+        const prev = liveByExt.get(ext);
+        if (!prev || free > prev.free) liveByExt.set(ext, { free, total, matched });
+      }
+    };
+
     await Promise.all(
       Object.entries(byOp).map(async ([op, ids]) => {
         for (let i = 0; i < ids.length; i += 50) {
@@ -295,40 +386,9 @@ async function handleNearby(req: any, res: any) {
             if (!r.ok) continue;
             const data = await r.json();
             const poles = Array.isArray(data.poles) ? data.poles : [];
-            for (const pole of poles) {
-              const ext = String(pole.external_id || '').trim();
-              if (!ext) continue;
-              let free = 0;
-              let total = 0;
-              let matched = 'CCS';
-              const guns = [
-                { type: pole.gun1_type, status: pole.gun1_status },
-                { type: pole.gun2_type, status: pole.gun2_status },
-                { type: pole.gun3_type, status: pole.gun3_status },
-                { type: pole.gun4_type, status: pole.gun4_status },
-              ];
-              for (const g of guns) {
-                if (!g.type) continue;
-                const ccs = isCcs(g.type);
-                const gbt = isGbt(g.type);
-                const want =
-                  (connectors.includes('ccs2') && ccs) ||
-                  (connectors.includes('gbt') && gbt) ||
-                  connectors.length === 0;
-                if (!want) continue;
-                total += 1;
-                if (isFree(g.status)) {
-                  free += 1;
-                  matched = ccs ? 'CCS' : gbt ? 'GB/T' : 'DC';
-                }
-              }
-              if (total > 0) {
-                const prev = liveByExt.get(ext);
-                if (!prev || free > prev.free) liveByExt.set(ext, { free, total, matched });
-              }
-            }
+            for (const pole of poles) consumePole(pole);
           } catch {
-            /* ignore */
+            /* ignore operator failure */
           }
         }
       }),
@@ -344,7 +404,7 @@ async function handleNearby(req: any, res: any) {
         if (!live) continue;
         free += live.free;
         total += live.total;
-        matched = live.matched;
+        if (live.free > 0) matched = live.matched;
       }
       if (free <= 0) continue;
       results.push({
@@ -369,7 +429,15 @@ async function handleNearby(req: any, res: any) {
       ok: true,
       count: results.length,
       results,
-      meta: { radiusKm, limit, minPowerKw, connectors, operators: operatorFilter },
+      meta: {
+        radiusKm,
+        limit,
+        minPowerKw,
+        connectors,
+        operators: operatorFilter,
+        candidates: candidates.length,
+        liveChecked: liveByExt.size,
+      },
     });
   } catch (e) {
     console.error('nearby error', e);
