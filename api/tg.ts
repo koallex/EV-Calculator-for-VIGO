@@ -1,30 +1,133 @@
 /**
- * Single Serverless Function for Telegram bot (Hobby plan).
- * Rewrites in vercel.json:
- *   /api/telegram/webhook  → /api/tg?route=webhook
- *   /api/chargers/nearby   → /api/tg?route=nearby
+ * Single Serverless Function: Telegram webhook + nearby free chargers.
+ * Rewrites (vercel.json):
+ *   /api/telegram/webhook → /api/tg?route=webhook
+ *   /api/chargers/nearby  → /api/tg?route=nearby
  */
-
-/**
- * Shared HTTP API: nearest free chargers.
- * Used by the Telegram bot and (optionally) the web app.
- *
- * POST /api/chargers/nearby
- * Body JSON:
- * {
- *   lat: number, lon: number,
- *   radiusKm?: number,          // default 30
- *   limit?: number,             // default 5
- *   connectors?: ('ccs2'|'gbt'|'type2')[],
- *   operators?: string[],       // lowercase: malanka, zaryadka, ...
- *   minPowerKw?: number | null
- * }
- */
-
 
 type Connector = 'ccs2' | 'gbt' | 'type2';
+type ConnectorFilter = 'ccs2' | 'gbt' | 'type2' | 'any';
 
 const LIVE_OPERATORS = ['forevo', 'malanka', 'zaryadka', 'batteryfly', 'evika'] as const;
+
+interface BotSession {
+  lat?: number;
+  lon?: number;
+  connector: ConnectorFilter;
+  minPowerKw: number | null;
+  operator: string | null;
+  updatedAt: number;
+}
+
+const sessionStore = new Map<number, BotSession>();
+
+function getSession(chatId: number): BotSession {
+  const s = sessionStore.get(chatId);
+  if (s) return s;
+  const fresh: BotSession = {
+    connector: 'ccs2',
+    minPowerKw: 80,
+    operator: null,
+    updatedAt: Date.now(),
+  };
+  sessionStore.set(chatId, fresh);
+  return fresh;
+}
+
+function patchSession(chatId: number, patch: Partial<BotSession>): BotSession {
+  const s = { ...getSession(chatId), ...patch, updatedAt: Date.now() };
+  sessionStore.set(chatId, s);
+  return s;
+}
+
+function locationKeyboard() {
+  return {
+    keyboard: [[{ text: '📍 Моя геолокация', request_location: true }]],
+    resize_keyboard: true,
+    one_time_keyboard: true,
+  };
+}
+
+function filtersKeyboard(s: BotSession) {
+  const mark = (on: boolean) => (on ? '✓ ' : '');
+  return {
+    inline_keyboard: [
+      [
+        { text: `${mark(s.connector === 'ccs2')}CCS2`, callback_data: 'f:conn:ccs2' },
+        { text: `${mark(s.connector === 'gbt')}GB/T`, callback_data: 'f:conn:gbt' },
+        { text: `${mark(s.connector === 'any')}Любой DC`, callback_data: 'f:conn:any' },
+      ],
+      [
+        { text: `${mark(s.minPowerKw == null)}кВт любая`, callback_data: 'f:kw:any' },
+        { text: `${mark(s.minPowerKw === 50)}≥50`, callback_data: 'f:kw:50' },
+        { text: `${mark(s.minPowerKw === 80)}≥80`, callback_data: 'f:kw:80' },
+        { text: `${mark(s.minPowerKw === 120)}≥120`, callback_data: 'f:kw:120' },
+      ],
+      [{ text: `${mark(!s.operator)}Оператор: любой`, callback_data: 'f:op:any' }],
+      [
+        { text: `${mark(s.operator === 'malanka')}Malanka`, callback_data: 'f:op:malanka' },
+        { text: `${mark(s.operator === 'zaryadka')}Zaryadka`, callback_data: 'f:op:zaryadka' },
+        { text: `${mark(s.operator === 'evika')}Evika`, callback_data: 'f:op:evika' },
+      ],
+      [
+        { text: '✅ Искать', callback_data: 'f:search' },
+        { text: '🔄 Сброс фильтров', callback_data: 'f:reset' },
+      ],
+    ],
+  };
+}
+
+function resultsKeyboard(items: { naviUrl: string; name: string }[]) {
+  const rows = items.map((it, i) => [
+    { text: `🧭 ${i + 1}. ${it.name.slice(0, 28)}`, url: it.naviUrl },
+  ]);
+  rows.push([{ text: '🔄 Обновить поиск', callback_data: 'f:search' } as any]);
+  rows.push([{ text: '⚙️ Фильтры', callback_data: 'f:menu' } as any]);
+  return { inline_keyboard: rows };
+}
+
+function filtersSummary(s: BotSession): string {
+  const conn =
+    s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type2' : 'CCS2';
+  const kw = s.minPowerKw == null ? 'любая' : `≥${s.minPowerKw} кВт`;
+  const op = s.operator || 'любой';
+  return `Разъём: ${conn}\nМощность: ${kw}\nОператор: ${op}`;
+}
+
+function formatResults(
+  results: Array<{
+    name: string;
+    distanceKm: number;
+    free: number;
+    total: number;
+    powerKw: number | null;
+    operator: string;
+    connector: string;
+  }>,
+  s: BotSession,
+): string {
+  if (!results.length) {
+    return (
+      'Свободных станций по заданным фильтрам не найдено.\n\n' +
+      filtersSummary(s) +
+      '\n\nПопробуйте ослабить мощность или выбрать «любой» оператор.'
+    );
+  }
+  const lines = [`⚡ Свободные рядом · ${results.length}`, filtersSummary(s), ''];
+  results.forEach((r, i) => {
+    const dist =
+      r.distanceKm < 1 ? `${Math.round(r.distanceKm * 1000)} м` : `${r.distanceKm.toFixed(1)} км`;
+    const pwr = r.powerKw != null ? ` · ~${Math.round(r.powerKw)} кВт` : '';
+    lines.push(
+      `${i + 1}. ${r.name}`,
+      `   ${dist} · ${r.connector} свободно ${r.free}${r.total ? `/${r.total}` : ''}${pwr}`,
+      `   ${r.operator || '—'}`,
+      '',
+    );
+  });
+  lines.push('Нажмите 🧭 чтобы открыть маршрут в навигаторе.');
+  return lines.join('\n');
+}
 
 function baseUrl(req: any): string {
   const env = process.env.APP_BASE_URL?.replace(/\/$/, '');
@@ -62,7 +165,6 @@ async function handleNearby(req: any, res: any) {
   if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
-
   try {
     const body = req.method === 'GET' ? req.query : req.body || {};
     const lat = Number(body.lat);
@@ -85,7 +187,9 @@ async function handleNearby(req: any, res: any) {
     const operatorFilter: string[] = Array.isArray(body.operators)
       ? body.operators.map((o: string) => String(o).toLowerCase())
       : body.operators
-        ? String(body.operators).split(',').map((s) => s.trim().toLowerCase())
+        ? String(body.operators)
+            .split(',')
+            .map((s: string) => s.trim().toLowerCase())
         : [];
 
     const origin = baseUrl(req);
@@ -170,7 +274,6 @@ async function handleNearby(req: any, res: any) {
     candidates.sort((a, b) => a.distanceKm - b.distanceKm);
     const near = candidates.slice(0, Math.max(limit * 4, 20));
 
-    // Live status by operator
     const byOp: Record<string, string[]> = {};
     for (const c of near) {
       for (const { op, id } of c.externalIds) {
@@ -225,7 +328,7 @@ async function handleNearby(req: any, res: any) {
               }
             }
           } catch {
-            /* ignore operator failure */
+            /* ignore */
           }
         }
       }),
@@ -269,32 +372,13 @@ async function handleNearby(req: any, res: any) {
       meta: { radiusKm, limit, minPowerKw, connectors, operators: operatorFilter },
     });
   } catch (e) {
-    return res.status(500).json({
-      error: e instanceof Error ? e.message : String(e),
-    });
+    console.error('nearby error', e);
+    return res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
 }
-/**
- * Telegram Bot webhook for EV Route BY — nearest free chargers.
- *
- * Setup:
- * 1. @BotFather → /newbot → TELEGRAM_BOT_TOKEN
- * 2. TELEGRAM_WEBHOOK_SECRET = random string
- * 3. APP_BASE_URL = https://your-domain
- * 4. curl "https://api.telegram.org/bot<TOKEN>/setWebhook" \
- *      -d "url=https://your-domain/api/telegram/webhook" \
- *      -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
- */
 
-import { getSession, patchSession, type BotSession } from '../bot/session';
-import { filtersKeyboard, locationKeyboard, resultsKeyboard } from '../bot/keyboards';
-import { filtersSummary, formatResults } from '../bot/format';
-
-const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
-const SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
-const APP = (process.env.APP_BASE_URL || '').replace(/\/$/, '');
-
-async function tg(method: string, body: Record<string, unknown>) {
+async function tgApi(method: string, body: Record<string, unknown>) {
+  const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
   const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -308,10 +392,10 @@ function connectorsFromSession(s: BotSession): string[] {
   return [s.connector];
 }
 
-async function runSearch(chatId: number) {
+async function runSearch(chatId: number, origin: string) {
   const s = getSession(chatId);
   if (s.lat == null || s.lon == null) {
-    await tg('sendMessage', {
+    await tgApi('sendMessage', {
       chat_id: chatId,
       text: 'Сначала отправьте геолокацию 📍',
       reply_markup: locationKeyboard(),
@@ -319,50 +403,59 @@ async function runSearch(chatId: number) {
     return;
   }
 
-  await tg('sendMessage', { chat_id: chatId, text: 'Ищу свободные станции…' });
+  await tgApi('sendMessage', { chat_id: chatId, text: 'Ищу свободные станции…' });
 
-  const res = await fetch(`${APP}/api/chargers/nearby`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      lat: s.lat,
-      lon: s.lon,
-      radiusKm: 35,
-      limit: 5,
-      connectors: connectorsFromSession(s),
-      operators: s.operator ? [s.operator] : [],
-      minPowerKw: s.minPowerKw,
-    }),
-  });
-
-  const data = await res.json();
-  if (!res.ok || !data.ok) {
-    await tg('sendMessage', {
-      chat_id: chatId,
-      text: `Не удалось получить станции: ${data.error || res.status}`,
+  try {
+    const res = await fetch(`${origin}/api/tg?route=nearby`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: s.lat,
+        lon: s.lon,
+        radiusKm: 35,
+        limit: 5,
+        connectors: connectorsFromSession(s),
+        operators: s.operator ? [s.operator] : [],
+        minPowerKw: s.minPowerKw,
+      }),
     });
-    return;
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      await tgApi('sendMessage', {
+        chat_id: chatId,
+        text: `Не удалось получить станции: ${data.error || res.status}`,
+      });
+      return;
+    }
+    const results = data.results || [];
+    await tgApi('sendMessage', {
+      chat_id: chatId,
+      text: formatResults(results, s),
+      reply_markup: resultsKeyboard(results),
+    });
+  } catch (e) {
+    await tgApi('sendMessage', {
+      chat_id: chatId,
+      text: `Ошибка поиска: ${e instanceof Error ? e.message : String(e)}`,
+    });
   }
-
-  const results = data.results || [];
-  await tg('sendMessage', {
-    chat_id: chatId,
-    text: formatResults(results, s),
-    reply_markup: resultsKeyboard(results),
-  });
 }
 
 async function handleWebhook(req: any, res: any) {
   if (req.method !== 'POST') return res.status(200).send('ok');
 
+  const SECRET = process.env.TELEGRAM_WEBHOOK_SECRET || '';
+  const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
+
   if (SECRET) {
     const hdr = req.headers['x-telegram-bot-api-secret-token'];
     if (hdr !== SECRET) return res.status(401).json({ error: 'unauthorized' });
   }
-
-  if (!TOKEN || !APP) {
-    return res.status(500).json({ error: 'TELEGRAM_BOT_TOKEN or APP_BASE_URL missing' });
+  if (!TOKEN) {
+    return res.status(500).json({ error: 'TELEGRAM_BOT_TOKEN missing' });
   }
+
+  const origin = baseUrl(req);
 
   try {
     const update = req.body || {};
@@ -372,28 +465,28 @@ async function handleWebhook(req: any, res: any) {
     if (cb) {
       const chatId = cb.message?.chat?.id as number;
       const data = String(cb.data || '');
-      await tg('answerCallbackQuery', { callback_query_id: cb.id });
+      await tgApi('answerCallbackQuery', { callback_query_id: cb.id });
 
       if (data === 'f:menu') {
         const s = getSession(chatId);
-        await tg('sendMessage', {
+        await tgApi('sendMessage', {
           chat_id: chatId,
           text: 'Фильтры:\n' + filtersSummary(s),
           reply_markup: filtersKeyboard(s),
         });
       } else if (data === 'f:search') {
-        await runSearch(chatId);
+        await runSearch(chatId, origin);
       } else if (data === 'f:reset') {
         const s = patchSession(chatId, { connector: 'ccs2', minPowerKw: 80, operator: null });
-        await tg('sendMessage', {
+        await tgApi('sendMessage', {
           chat_id: chatId,
           text: 'Фильтры сброшены.\n' + filtersSummary(s),
           reply_markup: filtersKeyboard(s),
         });
       } else if (data.startsWith('f:conn:')) {
-        const v = data.split(':')[2] as BotSession['connector'];
+        const v = data.split(':')[2] as ConnectorFilter;
         const s = patchSession(chatId, { connector: v });
-        await tg('editMessageReplyMarkup', {
+        await tgApi('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: cb.message.message_id,
           reply_markup: filtersKeyboard(s),
@@ -402,7 +495,7 @@ async function handleWebhook(req: any, res: any) {
         const raw = data.split(':')[2];
         const minPowerKw = raw === 'any' ? null : Number(raw);
         const s = patchSession(chatId, { minPowerKw });
-        await tg('editMessageReplyMarkup', {
+        await tgApi('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: cb.message.message_id,
           reply_markup: filtersKeyboard(s),
@@ -410,7 +503,7 @@ async function handleWebhook(req: any, res: any) {
       } else if (data.startsWith('f:op:')) {
         const raw = data.split(':')[2];
         const s = patchSession(chatId, { operator: raw === 'any' ? null : raw });
-        await tg('editMessageReplyMarkup', {
+        await tgApi('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: cb.message.message_id,
           reply_markup: filtersKeyboard(s),
@@ -426,17 +519,16 @@ async function handleWebhook(req: any, res: any) {
       if (msg.location) {
         patchSession(chatId, { lat: msg.location.latitude, lon: msg.location.longitude });
         const s = getSession(chatId);
-        await tg('sendMessage', {
+        await tgApi('sendMessage', {
           chat_id: chatId,
-          text:
-            'Локация принята.\nНастройте фильтры и нажмите «Искать».\n\n' + filtersSummary(s),
+          text: 'Локация принята.\nНастройте фильтры и нажмите «Искать».\n\n' + filtersSummary(s),
           reply_markup: filtersKeyboard(s),
         });
         return res.status(200).json({ ok: true });
       }
 
       if (text === '/start' || text === '/help') {
-        await tg('sendMessage', {
+        await tgApi('sendMessage', {
           chat_id: chatId,
           text:
             'EV Route BY — поиск ближайших свободных ЭЗС по Беларуси.\n\n' +
@@ -447,13 +539,13 @@ async function handleWebhook(req: any, res: any) {
           reply_markup: locationKeyboard(),
         });
       } else if (text === '/free') {
-        await tg('sendMessage', {
+        await tgApi('sendMessage', {
           chat_id: chatId,
           text: 'Отправьте текущую геолокацию:',
           reply_markup: locationKeyboard(),
         });
       } else {
-        await tg('sendMessage', {
+        await tgApi('sendMessage', {
           chat_id: chatId,
           text: 'Отправьте геолокацию или /free',
           reply_markup: locationKeyboard(),
@@ -463,22 +555,31 @@ async function handleWebhook(req: any, res: any) {
 
     return res.status(200).json({ ok: true });
   } catch (e) {
-    console.error(e);
-    return res.status(200).json({ ok: true }); // always 200 to Telegram
+    console.error('webhook error', e);
+    return res.status(200).json({ ok: true });
   }
 }
 
-
 export default async function handler(req: any, res: any) {
   const route = String(req.query?.route || '').toLowerCase();
-  // Telegram always POSTs updates; nearby is POST with lat/lon
-  if (route === 'nearby' || (req.method === 'POST' && req.body && (req.body.lat != null || req.body.lon != null) && !req.body.update_id && !req.body.message && !req.body.callback_query)) {
+
+  if (route === 'nearby') return handleNearby(req, res);
+
+  if (route === 'webhook') return handleWebhook(req, res);
+
+  // Auto-detect
+  if (
+    req.method === 'POST' &&
+    req.body &&
+    (req.body.lat != null || req.body.lon != null) &&
+    !req.body.update_id &&
+    !req.body.message &&
+    !req.body.callback_query
+  ) {
     return handleNearby(req, res);
   }
-  if (route === 'webhook' || req.body?.update_id != null || req.body?.message || req.body?.callback_query) {
-    return handleWebhook(req, res);
-  }
-  // default: webhook for POST without route (Telegram)
+
   if (req.method === 'POST') return handleWebhook(req, res);
+
   return res.status(404).json({ error: 'Use ?route=webhook or ?route=nearby' });
 }
