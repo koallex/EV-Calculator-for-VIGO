@@ -13,13 +13,13 @@
  *   minPowerKw?: number | null
  * }
  */
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+
 
 type Connector = 'ccs2' | 'gbt' | 'type2';
 
 const LIVE_OPERATORS = ['forevo', 'malanka', 'zaryadka', 'batteryfly', 'evika'] as const;
 
-function baseUrl(req: VercelRequest): string {
+function baseUrl(req: any): string {
   const env = process.env.APP_BASE_URL?.replace(/\/$/, '');
   if (env) return env;
   const host = req.headers['x-forwarded-host'] || req.headers.host;
@@ -51,7 +51,7 @@ function isFree(status: unknown) {
   return s === 'available' || s === 'free' || s === 'availableidle' || s === 'idle';
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: any, res: any) {
   if (req.method !== 'POST' && req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
   }

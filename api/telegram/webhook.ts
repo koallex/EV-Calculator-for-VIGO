@@ -9,7 +9,7 @@
  *      -d "url=https://your-domain/api/telegram/webhook" \
  *      -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
  */
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+
 import { getSession, patchSession, type BotSession } from '../../bot/session';
 import { filtersKeyboard, locationKeyboard, resultsKeyboard } from '../../bot/keyboards';
 import { filtersSummary, formatResults } from '../../bot/format';
@@ -76,7 +76,7 @@ async function runSearch(chatId: number) {
   });
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(200).send('ok');
 
   if (SECRET) {
