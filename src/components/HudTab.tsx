@@ -2285,7 +2285,11 @@ export const HudTab: React.FC<HudTabProps> = ({
 
   const glass = isDark
     ? 'bg-slate-950/85 border-white/10 text-white'
-    : 'bg-white/90 border-slate-200/80 text-slate-900';
+    : 'bg-white border-slate-200/90 text-slate-900 shadow-sm';
+  const primaryBtn =
+    'rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold active:scale-[0.98] shadow-sm shadow-teal-700/25';
+  const socTone = (pct: number) =>
+    pct < 20 ? 'text-rose-500' : pct < 40 ? 'text-amber-500' : isDark ? 'text-cyan-300' : 'text-teal-700';
   // NOTE: no backdrop-blur here on purpose — blurring a continuously redrawn WebGL map re-runs the blur
   // shader every frame and is one of the biggest GPU/heat costs on iPhone. Opaque-ish fill looks the same.
 
@@ -2495,17 +2499,17 @@ export const HudTab: React.FC<HudTabProps> = ({
               </span>
             )}
             {selectedMapStop.ccs2PowerKw != null && selectedMapStop.ccs2PowerKw > 0 && (
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isDark ? 'bg-slate-800 text-cyan-300' : 'bg-cyan-50 text-cyan-700'}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isDark ? 'bg-slate-800 text-cyan-300' : 'bg-teal-50 text-teal-800'}`}>
                 CCS · {Math.round(selectedMapStop.ccs2PowerKw)} кВт
               </span>
             )}
             {selectedMapStop.gbtPowerKw != null && selectedMapStop.gbtPowerKw > 0 && (
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isDark ? 'bg-slate-800 text-cyan-300' : 'bg-cyan-50 text-cyan-700'}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isDark ? 'bg-slate-800 text-cyan-300' : 'bg-teal-50 text-teal-800'}`}>
                 GB/T · {Math.round(selectedMapStop.gbtPowerKw)} кВт
               </span>
             )}
             {selectedMapStop.type2PowerKw != null && selectedMapStop.type2PowerKw > 0 && (
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isDark ? 'bg-slate-800 text-cyan-300' : 'bg-cyan-50 text-cyan-700'}`}>
+              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${isDark ? 'bg-slate-800 text-cyan-300' : 'bg-teal-50 text-teal-800'}`}>
                 Type2 · {Math.round(selectedMapStop.type2PowerKw)} кВт
               </span>
             )}
@@ -2657,7 +2661,7 @@ export const HudTab: React.FC<HudTabProps> = ({
           <button
             type="button"
             onClick={handleSaveTrackedTrip}
-            className="flex-1 py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-sm active:scale-[0.98]"
+            className="flex-1 py-3 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-sm active:scale-[0.98]"
           >
             Сохранить в историю
           </button>
@@ -2708,7 +2712,7 @@ export const HudTab: React.FC<HudTabProps> = ({
                 triggerHaptic('success', settings.hapticFeedback);
                 applyCheckpoint(cp);
               }}
-              className="w-full rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-sm py-3"
+              className="w-full rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-sm py-3"
             >
               Продолжить
             </button>
@@ -2833,12 +2837,19 @@ export const HudTab: React.FC<HudTabProps> = ({
                   </div>
                 )}
               </div>
-              <div className="text-right shrink-0">
-                <div className="text-[10px] font-bold uppercase opacity-60">SOC на финише</div>
-                <div className={`text-2xl font-black font-mono tabular-nums ${
-                  (livePredictedSoc ?? 100) < 20 ? 'text-rose-400' : (livePredictedSoc ?? 100) < 40 ? 'text-amber-400' : 'text-cyan-300'
-                }`}>
-                  {livePredictedSoc != null ? `${Math.round(livePredictedSoc)}%` : '—'}
+              <div className="text-right shrink-0 flex items-center gap-2">
+                <RangeGauge
+                  percent={Math.round(livePredictedSoc ?? 0)}
+                  size={44}
+                  strokeWidth={5}
+                  isDark={isDark}
+                  showValue={false}
+                />
+                <div>
+                  <div className="text-[10px] font-bold uppercase opacity-60">На финише</div>
+                  <div className={`text-2xl font-black font-mono tabular-nums ${socTone(livePredictedSoc ?? 100)}`}>
+                    {livePredictedSoc != null ? `${Math.round(livePredictedSoc)}%` : '—'}
+                  </div>
                 </div>
               </div>
             </div>
@@ -2854,12 +2865,12 @@ export const HudTab: React.FC<HudTabProps> = ({
                 max={100}
                 value={startTripSoc}
                 onChange={(e) => setStartTripSoc(Number(e.target.value))}
-                className="w-full accent-cyan-500 h-1.5"
+                className="w-full accent-teal-700 h-1.5"
               />
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1 rounded-xl border border-white/10 px-1.5 py-1">
+              <div className={`flex items-center gap-1 rounded-xl border px-1.5 py-1 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
                 <button type="button" onClick={() => setPassengers((p) => Math.max(1, p - 1))} className="w-8 h-8 rounded-lg font-bold text-sm">−</button>
                 <span className="text-[12px] font-bold min-w-[3rem] text-center">👥 {passengers}</span>
                 <button type="button" onClick={() => setPassengers((p) => Math.min(5, p + 1))} className="w-8 h-8 rounded-lg font-bold text-sm">+</button>
@@ -2870,9 +2881,9 @@ export const HudTab: React.FC<HudTabProps> = ({
                   triggerHaptic('light', settings.hapticFeedback);
                   setClimateOn((v) => !v);
                 }}
-                className={`rounded-xl border border-white/10 px-3 py-2 text-[12px] font-bold ${
-                  climateOn ? 'ring-1 ring-cyan-400/50' : 'opacity-70'
-                }`}
+                className={`rounded-xl border px-3 py-2 text-[12px] font-bold ${
+                  isDark ? 'border-white/10' : 'border-slate-200'
+                } ${climateOn ? (isDark ? 'ring-1 ring-cyan-400/50' : 'ring-1 ring-teal-500/40 bg-teal-50') : 'opacity-70'}`}
               >
                 {climateOn ? 'Климат вкл' : 'Климат выкл'}
               </button>
@@ -2881,7 +2892,7 @@ export const HudTab: React.FC<HudTabProps> = ({
             <button
               type="button"
               onClick={handleStartWithLiveForecast}
-              className="w-full rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-[15px] py-3.5 active:scale-[0.98] shadow-lg shadow-cyan-900/30"
+              className={`w-full text-[15px] py-3.5 ${primaryBtn}`}
             >
               Начать поездку
             </button>
@@ -2899,64 +2910,81 @@ export const HudTab: React.FC<HudTabProps> = ({
     const rangeRaw = displayRangeKm || dynamicRemainingRangeKm;
     const rangeShown = Math.max(0, Math.round(rangeRaw * HUD_RANGE_DISPLAY_FACTOR));
 
-    const socColor =
-      liveDynamicSoc < 20 ? 'text-rose-400' : liveDynamicSoc < 40 ? 'text-amber-400' : 'text-cyan-300';
+    const socColor = socTone(liveDynamicSoc);
     const finishSoc = Math.round(liveSocAtActiveWaypoint ?? livePredictedSoc ?? 0);
+    const finishColor = socTone(finishSoc);
 
-    // Portrait-only compact metrics strip
+    // Portrait: dual SOC hero + compact secondary metrics (matches Light UI mockup)
     const metricsBlock = (
       <>
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="shrink-0 text-center w-[3.1rem]">
-            <div className="text-[1.65rem] font-black font-mono tabular-nums leading-none whitespace-nowrap">
-              {currentSpeed}
-            </div>
-            <div className="text-[9px] font-bold uppercase opacity-60 whitespace-nowrap">км/ч</div>
-          </div>
-          <div className={`w-px self-stretch shrink-0 ${isDark ? 'bg-white/10' : 'bg-slate-300/60'}`} />
-          <div className="min-w-0 flex-1 grid grid-cols-3 gap-1 text-center">
-            <div className="min-w-0">
-              <div className="text-[9px] font-bold uppercase opacity-60 whitespace-nowrap">SOC</div>
-              <div className={`text-[15px] font-black font-mono tabular-nums leading-none whitespace-nowrap ${socColor}`}>
-                {Math.round(liveDynamicSoc)}%
-              </div>
-            </div>
-            <div className="min-w-0">
-              <div className="text-[9px] font-bold uppercase opacity-60 whitespace-nowrap">Расход</div>
-              <div className="text-[15px] font-black font-mono tabular-nums leading-none whitespace-nowrap">
-                {liveTripConsumption}
-              </div>
-            </div>
-            <div className="min-w-0">
-              <div className="text-[9px] font-bold uppercase opacity-60 whitespace-nowrap">Запас</div>
-              <div className="text-[15px] font-black font-mono tabular-nums leading-none whitespace-nowrap">
-                {rangeShown}<span className="text-[9px] font-bold opacity-60">км</span>
-              </div>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="min-w-0 flex-1 text-center">
+            <div className="text-[10px] font-bold uppercase opacity-55">Сейчас</div>
+            <div className={`text-[1.7rem] font-black font-mono tabular-nums leading-none ${socColor}`}>
+              {Math.round(liveDynamicSoc)}%
             </div>
           </div>
-          <div className={`w-px self-stretch shrink-0 ${isDark ? 'bg-white/10' : 'bg-slate-300/60'}`} />
-          <div className="shrink-0 text-[10px] leading-none space-y-1 text-right font-mono whitespace-nowrap">
-            <div className="flex items-center justify-end gap-1">
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${gpsAccuracy != null && gpsAccuracy <= 15 ? 'bg-cyan-400' : gpsAccuracy != null ? 'bg-amber-400' : 'bg-rose-500'}`} />
-              <span className="font-bold tabular-nums">{gpsAccuracy != null ? `±${gpsAccuracy}` : '…'}</span>
-            </div>
-            <div className="font-bold tabular-nums">
-              {weather.isLoaded ? `${weather.temperature > 0 ? '+' : ''}${weather.temperature}°` : '—'}
-            </div>
-            <div className={`flex items-center justify-end gap-0.5 font-bold ${windInfo.color}`}>
-              <ArrowDown className="w-3 h-3 shrink-0" style={{ transform: `rotate(${windInfo.arrowRotation}deg)` }} />
-              <span className="tabular-nums">{weather.isLoaded ? `${windSpeedMs}` : '—'}</span>
-              <span className="opacity-60 font-semibold">м/с</span>
+          <RangeGauge
+            percent={finishSoc}
+            size={52}
+            strokeWidth={5}
+            isDark={isDark}
+            showValue={false}
+            className="shrink-0"
+          />
+          <div className="min-w-0 flex-1 text-center">
+            <div className="text-[10px] font-bold uppercase opacity-55">На финише</div>
+            <div className={`text-[1.7rem] font-black font-mono tabular-nums leading-none ${finishColor}`}>
+              {finishSoc}%
             </div>
           </div>
         </div>
+
+        <div className={`mt-2.5 grid grid-cols-3 gap-1 divide-x rounded-xl py-2 text-center ${
+          isDark ? 'bg-white/5 divide-white/10' : 'bg-slate-50 divide-slate-200/80'
+        }`}>
+          <div className="min-w-0 px-1">
+            <div className="text-[1.15rem] font-black font-mono tabular-nums leading-none">{currentSpeed}</div>
+            <div className="text-[9px] font-bold uppercase opacity-55 mt-0.5">км/ч</div>
+          </div>
+          <div className="min-w-0 px-1">
+            <div className="text-[1.15rem] font-black font-mono tabular-nums leading-none">{tripDistanceKm.toFixed(1)}</div>
+            <div className="text-[9px] font-bold uppercase opacity-55 mt-0.5">км</div>
+          </div>
+          <div className="min-w-0 px-1">
+            <div className="text-[1.15rem] font-black font-mono tabular-nums leading-none">
+              <TripClock startTime={tripStartTime} active={isTracking} fallbackSecs={elapsedSeconds} />
+            </div>
+            <div className="text-[9px] font-bold uppercase opacity-55 mt-0.5">в пути</div>
+          </div>
+        </div>
+
+        <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-mono">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${gpsAccuracy != null && gpsAccuracy <= 15 ? (isDark ? 'bg-cyan-400' : 'bg-teal-500') : gpsAccuracy != null ? 'bg-amber-400' : 'bg-rose-500'}`} />
+            <span className="font-bold tabular-nums opacity-70">{gpsAccuracy != null ? `±${gpsAccuracy} м` : 'GPS…'}</span>
+            <span className="opacity-40">·</span>
+            <span className="font-bold tabular-nums opacity-70">
+              {weather.isLoaded ? `${weather.temperature > 0 ? '+' : ''}${weather.temperature}°` : '—'}
+            </span>
+            <span className={`inline-flex items-center gap-0.5 font-bold ${windInfo.color}`}>
+              <ArrowDown className="w-3 h-3 shrink-0" style={{ transform: `rotate(${windInfo.arrowRotation}deg)` }} />
+              {weather.isLoaded ? `${windSpeedMs}` : '—'}
+              <span className="opacity-60">м/с</span>
+            </span>
+          </div>
+          <div className="shrink-0 font-bold tabular-nums opacity-70">
+            {liveTripConsumption} · {rangeShown} км
+          </div>
+        </div>
+
         {activeWaypoint && (
-          <div className={`mt-2 pt-2 border-t flex items-center justify-between gap-2 min-w-0 ${isDark ? 'border-white/10' : 'border-slate-300/50'}`}>
+          <div className={`mt-2 pt-2 border-t flex items-center justify-between gap-2 min-w-0 ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
             <div className="min-w-0 flex items-center gap-1.5 overflow-hidden">
               {activeWaypoint.kind === 'charge' ? (
-                <PlugZap className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+                <PlugZap className="w-3.5 h-3.5 shrink-0 text-amber-500" />
               ) : (
-                <Flag className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
+                <Flag className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-cyan-400' : 'text-teal-600'}`} />
               )}
               <div className="min-w-0 overflow-hidden">
                 <div className="text-[10px] font-bold uppercase opacity-60 truncate">
@@ -2966,19 +2994,13 @@ export const HudTab: React.FC<HudTabProps> = ({
                 <div className="text-[11px] font-semibold truncate">{activeWaypoint.name}</div>
               </div>
             </div>
-            <div className="text-right shrink-0 whitespace-nowrap">
-              <div className="text-[9px] font-bold uppercase opacity-60">SOC на финише</div>
-              <div className="text-base font-black font-mono tabular-nums leading-none">
-                {finishSoc}%
-                {remainingKmToActiveWaypoint != null && (
-                  <span className="ml-1 text-[10px] font-bold opacity-60">
-                    · {remainingKmToActiveWaypoint < 1
-                      ? `${Math.round(remainingKmToActiveWaypoint * 1000)} м`
-                      : `${remainingKmToActiveWaypoint.toFixed(1)} км`}
-                  </span>
-                )}
+            {remainingKmToActiveWaypoint != null && (
+              <div className="text-right shrink-0 whitespace-nowrap text-[12px] font-black font-mono tabular-nums">
+                {remainingKmToActiveWaypoint < 1
+                  ? `${Math.round(remainingKmToActiveWaypoint * 1000)} м`
+                  : `${remainingKmToActiveWaypoint.toFixed(1)} км`}
               </div>
-            </div>
+            )}
           </div>
         )}
       </>
@@ -2998,7 +3020,11 @@ export const HudTab: React.FC<HudTabProps> = ({
             setClimateOn((v) => !v);
           }}
           className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold shrink min-w-0 ${glass} ${
-            climateOn ? 'ring-1 ring-cyan-400/50' : 'opacity-70'
+            climateOn
+              ? isDark
+                ? 'ring-1 ring-cyan-400/50'
+                : 'ring-1 ring-teal-500/40 bg-teal-50'
+              : 'opacity-70'
           }`}
         >
           {climateOn ? 'Климат' : 'Без кл.'}
@@ -3189,7 +3215,7 @@ export const HudTab: React.FC<HudTabProps> = ({
                   }}
                   className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold whitespace-nowrap ${
                     isDark ? 'border-white/15' : 'border-slate-300'
-                  } ${climateOn ? 'ring-1 ring-cyan-400/50' : 'opacity-70'}`}
+                  } ${climateOn ? (isDark ? 'ring-1 ring-cyan-400/50' : 'ring-1 ring-teal-500/40 bg-teal-50') : 'opacity-70'}`}
                 >
                   {climateOn ? 'Климат' : 'Без кл.'}
                 </button>
@@ -3268,7 +3294,7 @@ export const HudTab: React.FC<HudTabProps> = ({
               max={100}
               value={startTripSoc}
               onChange={(e) => setStartTripSoc(Number(e.target.value))}
-              className="w-full accent-cyan-500 h-1.5"
+              className="w-full accent-teal-700 h-1.5"
             />
           </div>
 
@@ -3284,9 +3310,9 @@ export const HudTab: React.FC<HudTabProps> = ({
                 triggerHaptic('light', settings.hapticFeedback);
                 setClimateOn((v) => !v);
               }}
-              className={`rounded-xl border border-white/10 px-3 py-2 text-[12px] font-bold ${
-                climateOn ? 'ring-1 ring-cyan-400/50' : 'opacity-70'
-              }`}
+              className={`rounded-xl border px-3 py-2 text-[12px] font-bold ${
+                isDark ? 'border-white/10' : 'border-slate-200'
+              } ${climateOn ? (isDark ? 'ring-1 ring-cyan-400/50' : 'ring-1 ring-teal-500/40 bg-teal-50') : 'opacity-70'}`}
             >
               {climateOn ? 'Климат вкл' : 'Климат выкл'}
             </button>
@@ -3303,7 +3329,7 @@ export const HudTab: React.FC<HudTabProps> = ({
                 className={`w-full rounded-xl py-3 text-[13px] font-bold flex items-center justify-center gap-2 border active:scale-[0.98] ${
                   isDark
                     ? 'bg-slate-900/80 border-cyan-700/50 text-cyan-300 hover:bg-slate-900'
-                    : 'bg-white border-cyan-300 text-cyan-800 hover:bg-cyan-50'
+                    : 'bg-white border-teal-200 text-teal-800 hover:bg-teal-50'
                 }`}
               >
                 <Calculator className="w-4 h-4" />
@@ -3316,7 +3342,7 @@ export const HudTab: React.FC<HudTabProps> = ({
                 triggerHaptic('success', settings.hapticFeedback);
                 handleStartTracking();
               }}
-              className="w-full rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-black text-[14px] py-3.5 flex items-center justify-center gap-2 active:scale-[0.98] shadow-lg shadow-cyan-900/30"
+              className="w-full rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-[14px] py-3.5 flex items-center justify-center gap-2 active:scale-[0.98] shadow-sm shadow-teal-700/25"
             >
               <Play className="w-4 h-4 fill-current" />
               Старт без маршрута

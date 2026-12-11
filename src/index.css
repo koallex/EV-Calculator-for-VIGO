@@ -28,21 +28,47 @@
   #app-main:has(#charging-tab-container[data-view="map"]) { padding-bottom: 0; }
 }
 
-/* Кнопка «Ближайшая свободная»: мягкая пульсация-кольцо, чтобы её было видно на карте. */
+/* Кнопка «Ближайшая свободная»: мягкая пульсация-кольцо (teal, без неонового cyan). */
 @keyframes chg-cta-ring {
-  0%   { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.55); }
-  70%  { box-shadow: 0 0 0 14px rgba(34, 211, 238, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0); }
+  0%   { box-shadow: 0 0 0 0 rgba(14, 116, 144, 0.45); }
+  70%  { box-shadow: 0 0 0 12px rgba(14, 116, 144, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(14, 116, 144, 0); }
 }
 @media (orientation: landscape) {
-  .chg-cta-idle { animation: chg-cta-ring 2.4s ease-out infinite; }
+  .chg-cta-idle { animation: chg-cta-ring 2.6s ease-out infinite; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chg-cta-idle { animation: none; }
 }
 
+/* Light CTA solid primary — used by nearest-free button */
+.chg-cta-primary {
+  background-color: #0e7490;
+  color: #fff;
+  border-color: rgba(14, 116, 144, 0.35);
+  box-shadow: 0 4px 14px rgba(14, 116, 144, 0.28);
+}
+.chg-cta-primary:hover {
+  background-color: #0f766e;
+}
+html.dark .chg-cta-primary {
+  background-color: #0891b2;
+  border-color: rgba(34, 211, 238, 0.35);
+  box-shadow: 0 4px 16px rgba(8, 145, 178, 0.35);
+}
+
 /* ── Общие анимации интерфейса ───────────────────────────────────────────────
-   Только transform/opacity и одноразовые эффекты — чтобы не греть телефон и слабые экраны ГУ. */
+   Только transform/opacity и одноразовые эффекты — чтобы не греть телефон и слабые экраны ГУ.
+   Кривая: cubic-bezier(0.22, 1, 0.36, 1) — быстрый старт, мягкий финиш (iOS-like).
+   Длительности: micro 120 · short 200 · medium 280 · sheet 320. */
+
+:root {
+  --vigo-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --vigo-dur-micro: 120ms;
+  --vigo-dur-short: 200ms;
+  --vigo-dur-medium: 280ms;
+  --vigo-dur-sheet: 320ms;
+}
 
 /* Индикатор поиска станций (StationSearchIndicator) */
 @keyframes vigo-radar {
@@ -63,14 +89,48 @@
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-[data-tab-panel] { animation: vigo-tab-in 0.18s ease-out; }
+[data-tab-panel] {
+  animation: vigo-tab-in var(--vigo-dur-short) var(--vigo-ease);
+}
+
+/* Шторка калькулятора: плавная смена высоты peek → half → full */
+.calc-sheet {
+  transition:
+    max-height var(--vigo-dur-sheet) var(--vigo-ease),
+    box-shadow var(--vigo-dur-short) ease,
+    border-color var(--vigo-dur-short) ease,
+    background-color var(--vigo-dur-short) ease;
+  will-change: max-height;
+}
+
+/* Контент внутри шторки при смене режима */
+@keyframes vigo-sheet-content-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.vigo-sheet-content-in {
+  animation: vigo-sheet-content-in var(--vigo-dur-medium) var(--vigo-ease) both;
+}
+
+/* Появление карточек / строк списка */
+@keyframes vigo-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.vigo-fade-up {
+  animation: vigo-fade-up var(--vigo-dur-medium) var(--vigo-ease) both;
+}
 
 /* Отклик на нажатие для основных кнопок (opt-in: класс vigo-press). */
 .vigo-press {
-  transition: transform 0.12s ease, filter 0.12s ease, background-color 0.18s ease;
+  transition:
+    transform var(--vigo-dur-micro) ease,
+    filter var(--vigo-dur-micro) ease,
+    background-color var(--vigo-dur-short) ease,
+    box-shadow var(--vigo-dur-short) ease;
   -webkit-tap-highlight-color: transparent;
 }
-.vigo-press:active:not(:disabled) { transform: scale(0.97); filter: brightness(1.08); }
+.vigo-press:active:not(:disabled) { transform: scale(0.97); filter: brightness(1.06); }
 
 /* Главная кнопка действия: один короткий «блик» (2 прохода) после появления — привлекает взгляд, дальше статична. */
 @keyframes vigo-sheen {
@@ -83,20 +143,32 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 28%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
   transform: translateX(-120%) skewX(-20deg);
-  animation: vigo-sheen 1.3s ease-in-out 0.7s 2;
+  animation: vigo-sheen 1.2s ease-in-out 0.5s 2;
   pointer-events: none;
+}
+
+/* Тема: плавная смена фона при Light ↔ Dark */
+html, body, #root {
+  transition: background-color var(--vigo-dur-medium) ease, color var(--vigo-dur-medium) ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .vigo-cta-sheen::after { animation: none; }
   .vigo-radar-ring,
   .vigo-indeterminate,
-  [data-tab-panel] { animation: none; }
+  [data-tab-panel],
+  .vigo-sheet-content-in,
+  .vigo-fade-up { animation: none; }
   .vigo-indeterminate { width: 100%; opacity: 0.5; }
   .vigo-press { transition: none; }
   .vigo-press:active:not(:disabled) { transform: none; }
+  .calc-sheet {
+    transition: none;
+    will-change: auto;
+  }
+  html, body, #root { transition: none; }
 }
 
 /* Theme-specific custom styles */
@@ -105,8 +177,17 @@ html.light {
 }
 
 html.light body {
-  background-color: #f0f6fb;
-  color: #0b1220;
+  background-color: #f4f6f8;
+  color: #0f172a;
+}
+
+/* Light-first surfaces: soft card elevation without heavy glass stacks */
+html.light {
+  --vigo-surface: #ffffff;
+  --vigo-border: #e8ecf0;
+  --vigo-primary: #0e7490;
+  --vigo-primary-soft: #ecfeff;
+  --vigo-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.04);
 }
 
 html.dark {
@@ -148,9 +229,9 @@ input[type=range]::-webkit-slider-thumb {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #22d3ee;
+  background: #0e7490;
   cursor: pointer;
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.4);
+  box-shadow: 0 1px 4px rgba(14, 116, 144, 0.35);
   border: 2px solid #ffffff;
 }
 
@@ -158,10 +239,16 @@ input[type=range]::-moz-range-thumb {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #22d3ee;
+  background: #0e7490;
   cursor: pointer;
-  box-shadow: 0 0 10px rgba(34, 211, 238, 0.4);
+  box-shadow: 0 1px 4px rgba(14, 116, 144, 0.35);
   border: 2px solid #ffffff;
+}
+
+.dark input[type=range]::-webkit-slider-thumb,
+.dark input[type=range]::-moz-range-thumb {
+  background: #22d3ee;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.4);
 }
 
 

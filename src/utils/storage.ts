@@ -128,7 +128,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   hapticFeedback: true,
   hudMapEnabled: true,
   hudMapLite: false,
-  theme: 'dark',
+  theme: 'light',
   targetMaxSoc: 80,
 };
 

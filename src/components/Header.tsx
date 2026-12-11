@@ -38,7 +38,7 @@ export const Header: React.FC<HeaderProps> = ({
     >
       <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-500 to-teal-600 flex items-center justify-center shadow-sm shadow-cyan-500/20 text-white shrink-0">
+          <div className="w-8 h-8 rounded-xl bg-teal-700 flex items-center justify-center shadow-sm shadow-teal-700/20 text-white shrink-0">
             <Car className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -50,7 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
                 className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${
                   isDark
                     ? 'bg-cyan-950/60 text-cyan-400 border-cyan-800/50'
-                    : 'bg-cyan-50 text-cyan-700 border-cyan-200'
+                    : 'bg-teal-50 text-teal-800 border-teal-200/80'
                 }`}
               >
                 {settings.batteryCapacityKwh} кВт⋅ч
@@ -70,7 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
             onOpenAddTrip();
           }}
           aria-label="Добавить поездку"
-          className="flex items-center gap-1.5 h-9 min-h-[44px] px-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold active:scale-95 transition-all shadow-sm shadow-cyan-600/20"
+          className="flex items-center gap-1.5 h-9 min-h-[44px] px-3 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold active:scale-95 transition-all shadow-sm shadow-teal-700/20"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
           <span>Добавить</span>

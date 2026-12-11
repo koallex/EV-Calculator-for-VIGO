@@ -658,9 +658,9 @@ function AppInner() {
   const headerHidden = isLandscape;
 
   return (
-    <div className={`min-h-[var(--app-h)] transition-colors duration-200 flex flex-col font-sans ${
+    <div className={`min-h-[var(--app-h)] transition-colors duration-300 ease-out flex flex-col font-sans ${
       settings.theme === 'light' 
-        ? 'bg-[#f0f6fb] text-slate-900 selection:bg-cyan-400 selection:text-slate-950' 
+        ? 'bg-[#f4f6f8] text-slate-900 selection:bg-teal-200 selection:text-slate-950' 
         : 'bg-[#0b1220] text-slate-100 selection:bg-cyan-500 selection:text-slate-950'
     }`}>
       {/* Top Header — hidden in landscape for full-screen content */}

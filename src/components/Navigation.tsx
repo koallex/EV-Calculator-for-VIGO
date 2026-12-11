@@ -77,7 +77,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                   isActive
                     ? isDark
                       ? 'text-cyan-300 font-bold'
-                      : 'text-cyan-600 font-bold'
+                      : 'text-teal-700 font-bold'
                     : isDark
                       ? 'text-slate-400 hover:text-slate-200 font-medium'
                       : 'text-slate-500 hover:text-slate-800 font-medium'
@@ -86,9 +86,9 @@ export const Navigation: React.FC<NavigationProps> = ({
                 {isActive && (
                   <motion.div
                     layoutId="vigoNavActivePill"
-                    transition={{ type: 'spring', stiffness: 480, damping: 34 }}
+                    transition={{ type: 'spring', stiffness: 440, damping: 36, mass: 0.8 }}
                     className={`absolute inset-0 rounded-full ${
-                      isDark ? 'bg-white/12' : 'bg-cyan-50'
+                      isDark ? 'bg-white/12' : 'bg-teal-50'
                     }`}
                     style={{ zIndex: 0 }}
                   />
@@ -96,8 +96,8 @@ export const Navigation: React.FC<NavigationProps> = ({
 
                 <div className="relative z-[1]">
                   <motion.div
-                    animate={{ scale: isActive ? 1.08 : 1 }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 28 }}
+                    animate={{ scale: isActive ? 1.06 : 1 }}
+                    transition={{ type: 'spring', stiffness: 460, damping: 30, mass: 0.75 }}
                   >
                     <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.3]' : 'stroke-[1.8]'}`} />
                   </motion.div>
@@ -107,7 +107,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                   {tab.id === 'history' && historyCount > 0 && (
                     <span
                       className={`absolute -top-1 -right-2.5 px-1 min-w-[14px] h-3.5 rounded-full font-bold text-[9px] flex items-center justify-center ${
-                        isDark ? 'bg-cyan-500 text-slate-950' : 'bg-cyan-600 text-white'
+                        isDark ? 'bg-cyan-500 text-slate-950' : 'bg-teal-700 text-white'
                       }`}
                     >
                       {historyCount}
@@ -136,10 +136,10 @@ export const Navigation: React.FC<NavigationProps> = ({
         {visible && (
           <motion.div
             key="floating-nav"
-            initial={{ y: 24, opacity: 0, scale: 0.96 }}
+            initial={{ y: 20, opacity: 0, scale: 0.97 }}
             animate={{ y: 0, opacity: 1, scale: 1 }}
-            exit={{ y: 16, opacity: 0, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+            exit={{ y: 12, opacity: 0, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 400, damping: 34, mass: 0.85 }}
             className="pointer-events-auto"
           >
             {shell}

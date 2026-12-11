@@ -1821,7 +1821,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
   // ── Presentation helpers (no calculation logic lives here) ─────────────────────────────────
   const surface = isDark
     ? 'bg-slate-900/92 border-slate-700/60 text-slate-100 backdrop-blur-md'
-    : 'bg-white/95 border-slate-200 text-slate-900 backdrop-blur-md';
+    : 'bg-white border-slate-200/90 text-slate-900 shadow-sm';
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
   const chipBg = isDark ? 'bg-slate-800/80 text-slate-200' : 'bg-slate-100 text-slate-800';
   const inputCls = `w-full bg-transparent py-2.5 pl-8 pr-14 text-[14px] outline-none truncate ${
@@ -2138,7 +2138,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
           <button
             type="button"
             onClick={() => openStationInNavi(st.lat, st.lon)}
-            className="mt-3 w-full rounded-xl bg-cyan-600 px-3 py-3 text-[13px] font-bold text-white hover:bg-cyan-500 active:scale-[0.98]"
+            className="mt-3 w-full rounded-xl bg-teal-700 px-3 py-3 text-[13px] font-bold text-white hover:bg-teal-600 active:scale-[0.98]"
           >
             Маршрут к станции
           </button>
@@ -2147,7 +2147,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
             <button type="button" onClick={buildRouteToSelectedStation} className="rounded-xl bg-emerald-600 px-3 py-3 text-[13px] font-bold text-white hover:bg-emerald-500 active:scale-[0.98]">
               Построить маршрут
             </button>
-            <button type="button" onClick={() => openStationInNavi(st.lat, st.lon)} className="rounded-xl bg-cyan-600 px-3 py-3 text-[13px] font-bold text-white hover:bg-cyan-500 active:scale-[0.98]">
+            <button type="button" onClick={() => openStationInNavi(st.lat, st.lon)} className="rounded-xl bg-teal-700 px-3 py-3 text-[13px] font-bold text-white hover:bg-teal-600 active:scale-[0.98]">
               В навигатор
             </button>
           </div>
@@ -2276,7 +2276,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
       initial: { opacity: 0, height: 0 },
       animate: { opacity: 1, height: 'auto' as const },
       exit: { opacity: 0, height: 0 },
-      transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] },
+      transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] },
       style: { overflow: 'hidden' as const },
     };
     const searching = chargingSuggestionStatus === 'loading';
@@ -2319,7 +2319,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
       if (!chargingSearchForced) series.push({ km: km + 0.01, soc: Math.min(100, s.targetSoc) });
     });
     series.push({ km: totalKm, soc: Math.max(0, Math.min(100, displayArrival)) });
-    const chartStroke = tone === 'low' ? '#f43f5e' : tone === 'ok' ? '#f59e0b' : '#06b6d4';
+    const chartStroke = tone === 'low' ? '#f43f5e' : tone === 'ok' ? '#f59e0b' : (isDark ? '#22d3ee' : '#0e7490');
 
     const chargesWord = `${planStops.length} зарядк${planStops.length === 1 ? 'а' : planStops.length < 5 ? 'и' : 'ок'}`;
 
@@ -2339,7 +2339,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
       </div>
     );
 
-    // Свёрнутое положение: процент и вердикт + «Начать», ниже одна строка «км · время · зарядки».
+    // Свёрнутое положение: % + ring + вердикт + «Начать», ниже одна строка «км · время · зарядки».
     if (sheetMode === 'peek') {
       const expand = () => { triggerHaptic('light', settings.hapticFeedback); setSheetMode('half'); };
       return (
@@ -2350,18 +2350,28 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
               type="button"
               onClick={expand}
               aria-label="Показать детали расчёта"
-              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
             >
-              <div className={`shrink-0 font-mono text-[32px] font-black leading-none tabular-nums ${toneColor}`}>
-                <AnimatedNumber value={Math.round(displayArrival)} />%
+              <RangeGauge
+                percent={Math.round(displayArrival)}
+                size={48}
+                strokeWidth={5}
+                isDark={isDark}
+                showValue={false}
+                className="shrink-0"
+              />
+              <div className="min-w-0">
+                <div className={`font-mono text-[28px] font-black leading-none tabular-nums ${toneColor}`}>
+                  <AnimatedNumber value={Math.round(displayArrival)} />%
+                </div>
+                <p className={`mt-0.5 text-[12px] font-bold leading-tight ${toneColor}`}>{verdict}</p>
               </div>
-              <p className={`min-w-0 text-[13px] font-bold leading-tight ${toneColor}`}>{verdict}</p>
             </button>
             {onSendToHud && destinationAddress.trim() ? (
               <button
                 type="button"
                 onClick={handleStartTrip}
-                className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-cyan-600 px-4 py-2.5 text-[13px] font-bold text-white shadow-sm shadow-cyan-600/20 hover:bg-cyan-500 active:scale-[0.98]"
+                className="flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2.5 text-[13px] font-bold text-white shadow-sm shadow-teal-700/20 hover:bg-teal-600 active:scale-[0.98]"
               >
                 <Navigation className="h-4 w-4 shrink-0" />
                 Начать
@@ -2408,15 +2418,24 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
         </div>
 
         <div className="mt-1 flex items-end gap-3">
-          <div className="shrink-0">
-            <div className={`font-mono text-[40px] font-black leading-none tabular-nums ${toneColor}`}>
-              <AnimatedNumber value={Math.round(displayArrival)} />%
-            </div>
-            <div className={`mt-1 text-[11px] leading-tight ${muted}`}>
-              на финише · старт {Math.round(startSoc)}%
-              {hasChargingAdjustedFinishSoc && Math.round(arrival) !== Math.round(displayArrival) && (
-                <span className="block">без зарядки {Math.round(arrival)}%</span>
-              )}
+          <div className="flex shrink-0 items-end gap-2.5">
+            <RangeGauge
+              percent={Math.round(displayArrival)}
+              size={56}
+              strokeWidth={6}
+              isDark={isDark}
+              showValue={false}
+            />
+            <div>
+              <div className={`font-mono text-[36px] font-black leading-none tabular-nums ${toneColor}`}>
+                <AnimatedNumber value={Math.round(displayArrival)} />%
+              </div>
+              <div className={`mt-1 text-[11px] leading-tight ${muted}`}>
+                на финише · старт {Math.round(startSoc)}%
+                {hasChargingAdjustedFinishSoc && Math.round(arrival) !== Math.round(displayArrival) && (
+                  <span className="block">без зарядки {Math.round(arrival)}%</span>
+                )}
+              </div>
             </div>
           </div>
           <div className="h-[72px] min-w-0 flex-1" aria-label="Заряд по маршруту">
@@ -2462,7 +2481,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
             <button
               type="button"
               onClick={handleStartTrip}
-              className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-cyan-600 py-3 text-[13px] font-bold text-white shadow-sm shadow-cyan-600/20 hover:bg-cyan-500 active:scale-[0.98]"
+              className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl bg-teal-700 py-3 text-[13px] font-bold text-white shadow-sm shadow-teal-700/20 hover:bg-teal-600 active:scale-[0.98]"
             >
               <Navigation className="h-4 w-4 shrink-0" />
               <span className="truncate">
@@ -2529,7 +2548,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                   setShowAllRouteStations(true);
                   void searchChargingStations();
                 }}
-                className="vigo-press vigo-cta-sheen mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-3 py-3 text-[13px] font-bold text-white shadow-sm shadow-cyan-600/30 hover:bg-cyan-500"
+                className="vigo-press vigo-cta-sheen mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-3 py-3 text-[13px] font-bold text-white shadow-sm shadow-teal-700/25 hover:bg-teal-600"
               >
                 <PlugZap className="h-4 w-4" />
                 Найти зарядку по маршруту
@@ -2963,7 +2982,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                 <button
                   type="button"
                   onClick={() => { triggerHaptic('light', settings.hapticFeedback); void calculateRouteProfile(); }}
-                  className="vigo-press vigo-cta-sheen flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 py-2.5 text-[13px] font-bold text-white shadow-sm shadow-cyan-600/30 hover:bg-cyan-500"
+                  className="vigo-press vigo-cta-sheen flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-2.5 text-[13px] font-bold text-white shadow-sm shadow-teal-700/25 hover:bg-teal-600"
                 >
                   <Navigation className="h-4 w-4" /> Рассчитать поездку
                 </button>
@@ -2977,7 +2996,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                 <button
                   type="button"
                   onClick={() => { void calculateRouteProfile(); }}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 py-2 text-[13px] font-bold text-white hover:bg-cyan-500 active:scale-[0.98]"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 py-2 text-[13px] font-bold text-white hover:bg-teal-600 active:scale-[0.98]"
                 >
                   <Navigation className="h-4 w-4" /> Построить маршрут
                 </button>
@@ -3057,17 +3076,19 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
 
           <motion.div
             key={sheetView}
-            initial={{ y: 16, opacity: 0 }}
+            initial={{ y: 12, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             style={sheetMaxPx ? { maxHeight: sheetMaxPx } : undefined}
             className={`calc-sheet pointer-events-auto min-h-0 overflow-y-auto overscroll-contain rounded-2xl border p-3.5 shadow-2xl ${surface}`}
           >
-            {sheetView === 'station' && renderStationCard()}
-            {sheetView === 'nearby' && renderNearbyView()}
-            {sheetView === 'loading' && renderLoadingView()}
-            {sheetView === 'result' && renderResultView()}
-            {sheetView === 'idle' && renderIdleView()}
+            <div key={`${sheetView}-${sheetMode}`} className="vigo-sheet-content-in">
+              {sheetView === 'station' && renderStationCard()}
+              {sheetView === 'nearby' && renderNearbyView()}
+              {sheetView === 'loading' && renderLoadingView()}
+              {sheetView === 'result' && renderResultView()}
+              {sheetView === 'idle' && renderIdleView()}
+            </div>
           </motion.div>
         </div>
       </div>
@@ -3082,8 +3103,9 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
               onClick={closeParams}
-              className="absolute inset-0 z-40 bg-black/50"
+              className="absolute inset-0 z-40 bg-black/40"
             />
             <motion.div
               key="params-panel"
@@ -3092,7 +3114,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
-              transition={{ type: 'spring', stiffness: 380, damping: 36 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 38, mass: 0.85 }}
               className={`calc-params absolute inset-x-0 bottom-0 z-50 mx-auto max-h-[92%] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-3xl border p-4 pb-6 shadow-2xl ${
                 isDark ? 'border-slate-700 bg-slate-900 text-slate-100' : 'border-slate-200 bg-white text-slate-900'
               }`}
@@ -3133,7 +3155,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                   onClick={() => { triggerHaptic('light', settings.hapticFeedback); setClimateOn((v) => !v); dirty(); }}
                   className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[12px] font-bold ${
                     climateOn
-                      ? isDark ? 'border-cyan-500/60 bg-cyan-950/70 text-cyan-300' : 'border-cyan-700 bg-cyan-600 text-white'
+                      ? isDark ? 'border-cyan-500/60 bg-cyan-950/70 text-cyan-300' : 'border-teal-600 bg-teal-700 text-white'
                       : isDark ? 'border-slate-800 bg-slate-950 text-slate-400' : 'border-slate-200 bg-slate-50 text-slate-600'
                   }`}
                 >
@@ -3186,7 +3208,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                           }}
                           className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
                             avgSpeedAuto
-                              ? isDark ? 'border-cyan-500/60 bg-cyan-950/70 text-cyan-300' : 'border-cyan-700 bg-cyan-600 text-white'
+                              ? isDark ? 'border-cyan-500/60 bg-cyan-950/70 text-cyan-300' : 'border-teal-600 bg-teal-700 text-white'
                               : isDark ? 'border-slate-700 bg-slate-950 text-slate-400' : 'border-slate-200 bg-white text-slate-600'
                           }`}
                         >
@@ -3277,7 +3299,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
                 <button
                   type="button"
                   onClick={closeParams}
-                  className="flex-1 rounded-xl bg-cyan-600 py-3 text-[14px] font-bold text-white hover:bg-cyan-500 active:scale-[0.98]"
+                  className="flex-1 rounded-xl bg-teal-700 py-3 text-[14px] font-bold text-white hover:bg-teal-600 active:scale-[0.98]"
                 >
                   {paramsDirty && routeElevation ? 'Применить и пересчитать' : 'Готово'}
                 </button>

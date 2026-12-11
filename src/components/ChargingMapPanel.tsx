@@ -1511,10 +1511,10 @@ export const ChargingMapPanel: React.FC<ChargingMapPanelProps> = ({ settings, ac
             type="button"
             onClick={findNearestFree}
             disabled={findingNearest}
-            className={`pointer-events-auto inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-[13px] font-black shadow-lg backdrop-blur-md active:scale-[0.98] disabled:opacity-80 landscape:gap-2.5 landscape:px-7 landscape:py-3.5 landscape:text-[16px] landscape:border-2 landscape:shadow-2xl ${
+            className={`pointer-events-auto inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-[13px] font-bold active:scale-[0.98] disabled:opacity-80 landscape:gap-2.5 landscape:px-7 landscape:py-3.5 landscape:text-[16px] landscape:border-2 ${
               findingNearest
-                ? 'bg-cyan-700 text-white border-cyan-400/60 shadow-cyan-950/50'
-                : 'chg-cta-idle bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 border-white/60 shadow-cyan-400/50 hover:from-cyan-300 hover:to-sky-300'
+                ? 'bg-teal-800 text-white border-teal-600/50 shadow-md'
+                : 'chg-cta-idle chg-cta-primary'
             }`}
           >
             {findingNearest ? (
@@ -1550,7 +1550,7 @@ export const ChargingMapPanel: React.FC<ChargingMapPanelProps> = ({ settings, ac
         {/* Nearest free list. Landscape: right column, hidden while a station card is open. */}
         {nearestFreeOpen && (
           <div
-            className={`chg-ov-sheet pointer-events-auto flex min-h-0 flex-col self-start overflow-hidden rounded-2xl backdrop-blur-md landscape:col-start-3 landscape:row-start-2 landscape:max-h-full ${
+            className={`chg-ov-sheet vigo-fade-up pointer-events-auto flex min-h-0 flex-col self-start overflow-hidden rounded-2xl backdrop-blur-md landscape:col-start-3 landscape:row-start-2 landscape:max-h-full ${
               selected ? 'max-h-[min(calc(var(--app-h)*0.22),11rem)] landscape:hidden' : 'max-h-[min(calc(var(--app-h)*0.42),20rem)]'
             } ${panelSurface}`}
           >
@@ -1579,18 +1579,22 @@ export const ChargingMapPanel: React.FC<ChargingMapPanelProps> = ({ settings, ac
               <div className="px-3 py-4 text-[12px] opacity-70">Ничего не найдено</div>
             ) : (
               <ul className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-1.5">
-                {nearestFreeList.map((item) => {
+                {nearestFreeList.map((item, idx) => {
                   const isActive =
                     selected &&
                     (selected.id === item.station.id ||
                       (Math.abs(selected.lat - item.station.lat) < 1e-4 &&
                         Math.abs(selected.lon - item.station.lon) < 1e-4));
                   return (
-                    <li key={item.station.id}>
+                    <li
+                      key={item.station.id}
+                      className="vigo-fade-up"
+                      style={{ animationDelay: `${Math.min(idx, 6) * 40}ms` }}
+                    >
                       <button
                         type="button"
                         onClick={() => selectNearestResult(item)}
-                        className={`w-full rounded-xl border px-3 py-2 text-left transition-colors ${
+                        className={`w-full rounded-xl border px-3 py-2 text-left transition-colors duration-200 ${
                           isActive
                             ? isDark
                               ? 'bg-emerald-950/50 border-emerald-600/50'
