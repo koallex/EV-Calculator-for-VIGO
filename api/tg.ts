@@ -56,15 +56,14 @@ function filtersKeyboard(s: BotSession) {
       [
         { text: `${on(s.connector === 'ccs2')}CCS2`, callback_data: 'f:conn:ccs2' },
         { text: `${on(s.connector === 'gbt')}GB/T`, callback_data: 'f:conn:gbt' },
-        { text: `${on(s.connector === 'type2')}Type 2`, callback_data: 'f:conn:type2' },
-        { text: `${on(s.connector === 'any')}Любой`, callback_data: 'f:conn:any' },
+        { text: `${on(s.connector === 'any')}Любой DC`, callback_data: 'f:conn:any' },
       ],
       [
-        { text: `${on(s.minPowerKw == null)}кВт: любая`, callback_data: 'f:kw:any' },
-        { text: `${on(s.minPowerKw === 50)}≥50`, callback_data: 'f:kw:50' },
-        { text: `${on(s.minPowerKw === 80)}≥80`, callback_data: 'f:kw:80' },
-        { text: `${on(s.minPowerKw === 120)}≥120`, callback_data: 'f:kw:120' },
-        { text: `${on(s.minPowerKw === 150)}≥150`, callback_data: 'f:kw:150' },
+        { text: `${on(s.minPowerKw == null)}Любая`, callback_data: 'f:kw:any' },
+        { text: `${on(s.minPowerKw === 50)}50+`, callback_data: 'f:kw:50' },
+        { text: `${on(s.minPowerKw === 80)}80+`, callback_data: 'f:kw:80' },
+        { text: `${on(s.minPowerKw === 120)}120+`, callback_data: 'f:kw:120' },
+        { text: `${on(s.minPowerKw === 150)}150+`, callback_data: 'f:kw:150' },
       ],
       [{ text: `${on(!s.operator)}Все операторы`, callback_data: 'f:op:any' }],
       [
@@ -76,10 +75,10 @@ function filtersKeyboard(s: BotSession) {
         { text: `${on(s.operator === 'evika')}Evika`, callback_data: 'f:op:evika' },
         { text: `${on(s.operator === 'batteryfly')}BatteryFly`, callback_data: 'f:op:batteryfly' },
       ],
-      [{ text: '🔍 Найти свободные', callback_data: 'f:search' }],
+      [{ text: '⚡ Показать свободные ЭЗС', callback_data: 'f:search' }],
       [
-        { text: '🔄 Сбросить фильтры', callback_data: 'f:reset' },
-        { text: '📍 Новая точка', callback_data: 'f:reloc' },
+        { text: 'Сбросить', callback_data: 'f:reset' },
+        { text: '📍 Изменить точку', callback_data: 'f:reloc' },
       ],
     ],
   };
@@ -118,6 +117,24 @@ function filtersSummary(s: BotSession): string {
   return `Разъём: ${conn}\nМощность: ${kw}\nОператор: ${op}`;
 }
 
+function filtersPanelText(s: BotSession): string {
+  return [
+    '⚙️ <b>Настройки поиска</b>',
+    '<i>Нажимайте на параметры, чтобы выбрать подходящие.</i>',
+    '',
+    '<b>Сейчас выбрано</b>',
+    `🔌 Разъём: ${escapeHtml(s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type 2' : 'CCS2')}`,
+    `⚡ Мощность: ${s.minPowerKw == null ? 'любая' : `от ${s.minPowerKw} кВт`}`,
+    `🏢 Оператор: ${escapeHtml(s.operator || 'любой')}`,
+  ].join('\n');
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"]/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
+  })[ch] || ch);
+}
+
 function formatResults(
   results: Array<{
     name: string;
@@ -130,27 +147,49 @@ function formatResults(
   }>,
   s: BotSession,
 ): string {
+  const filters = filtersSummary(s)
+    .split('\n')
+    .map((line) => `  · ${escapeHtml(line)}`)
+    .join('\n');
+
   if (!results.length) {
-    return (
-      'Свободных станций по фильтрам не найдено.\n\n' +
-      filtersSummary(s) +
-      '\n\nПопробуйте «кВт: любая» или «Все операторы».'
-    );
-  }
-  const lines = [`⚡ Свободные рядом · ${results.length}`, filtersSummary(s), ''];
-  results.forEach((r, i) => {
-    const dist =
-      r.distanceKm < 1 ? `${Math.round(r.distanceKm * 1000)} м` : `${r.distanceKm.toFixed(1)} км`;
-    const pwr = r.powerKw != null ? ` · ~${Math.round(r.powerKw)} кВт` : '';
-    lines.push(
-      `${i + 1}. ${r.name}`,
-      `   ${dist} · ${r.connector} свободно ${r.free}${r.total ? `/${r.total}` : ''}${pwr}`,
-      `   ${r.operator || '—'}`,
+    return [
+      '🔎 <b>Поблизости пока нет свободных ЭЗС</b>',
       '',
-    );
+      'По текущим параметрам свободные коннекторы не найдены.',
+      '',
+      '<b>Ваш поиск</b>',
+      filters,
+      '',
+      'Попробуйте выбрать другой разъём, снизить минимальную мощность или снять ограничение по оператору.',
+    ].join('\n');
+  }
+
+  const blocks = results.map((r, i) => {
+    const dist = r.distanceKm < 1
+      ? `${Math.round(r.distanceKm * 1000)} м`
+      : `${r.distanceKm.toFixed(1)} км`;
+    const power = r.powerKw != null ? ` · до ${Math.round(r.powerKw)} кВт` : '';
+    const total = r.total > 0 ? `/${r.total}` : '';
+    return [
+      `<b>${i + 1}. ${escapeHtml(r.name)}</b>`,
+      `📍 ${dist} от вас`,
+      `🟢 <b>${r.free}${total}</b> свободно · ${escapeHtml(r.connector)}${power}`,
+      `🏢 ${escapeHtml(r.operator || 'Оператор не указан')}`,
+    ].join('\n');
   });
-  lines.push('Нажмите 🧭 — открыть маршрут.');
-  return lines.join('\n');
+
+  return [
+    `⚡ <b>Найдено свободных ЭЗС: ${results.length}</b>`,
+    '<i>Данные о доступности получены в live-режиме</i>',
+    '',
+    blocks.join('\n\n────────────\n\n'),
+    '',
+    '<b>Параметры поиска</b>',
+    filters,
+    '',
+    'Нажмите кнопку под станцией, чтобы построить маршрут.',
+  ].join('\n');
 }
 
 function baseUrl(req: any): string {
@@ -526,6 +565,7 @@ async function runSearch(chatId: number, origin: string) {
     await tgApi('sendMessage', {
       chat_id: chatId,
       text: formatResults(results, s),
+      parse_mode: 'HTML',
       reply_markup: resultsKeyboard(results),
     });
   } catch (e) {
@@ -566,7 +606,8 @@ async function handleWebhook(req: any, res: any) {
         const s = getSession(chatId);
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Фильтры:\n' + filtersSummary(s),
+          text: filtersPanelText(s),
+          parse_mode: 'HTML',
           reply_markup: filtersKeyboard(s),
         });
       } else if (data === 'f:search') {
@@ -587,26 +628,32 @@ async function handleWebhook(req: any, res: any) {
       } else if (data.startsWith('f:conn:')) {
         const v = data.split(':')[2] as ConnectorFilter;
         const s = patchSession(chatId, { connector: v });
-        await tgApi('editMessageReplyMarkup', {
+        await tgApi('editMessageText', {
           chat_id: chatId,
           message_id: cb.message.message_id,
+          text: filtersPanelText(s),
+          parse_mode: 'HTML',
           reply_markup: filtersKeyboard(s),
         });
       } else if (data.startsWith('f:kw:')) {
         const raw = data.split(':')[2];
         const minPowerKw = raw === 'any' ? null : Number(raw);
         const s = patchSession(chatId, { minPowerKw });
-        await tgApi('editMessageReplyMarkup', {
+        await tgApi('editMessageText', {
           chat_id: chatId,
           message_id: cb.message.message_id,
+          text: filtersPanelText(s),
+          parse_mode: 'HTML',
           reply_markup: filtersKeyboard(s),
         });
       } else if (data.startsWith('f:op:')) {
         const raw = data.split(':')[2];
         const s = patchSession(chatId, { operator: raw === 'any' ? null : raw });
-        await tgApi('editMessageReplyMarkup', {
+        await tgApi('editMessageText', {
           chat_id: chatId,
           message_id: cb.message.message_id,
+          text: filtersPanelText(s),
+          parse_mode: 'HTML',
           reply_markup: filtersKeyboard(s),
         });
       }
@@ -622,7 +669,8 @@ async function handleWebhook(req: any, res: any) {
         const s = getSession(chatId);
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Локация принята.\nНастройте фильтры и нажмите «Найти свободные».\n\n' + filtersSummary(s),
+          text: '📍 <b>Местоположение получено</b>\nНастройте параметры и запустите поиск свободных ЭЗС.\n\n<b>Параметры поиска</b>\n' + filtersSummary(s),
+          parse_mode: 'HTML',
           reply_markup: filtersKeyboard(s),
         });
         return res.status(200).json({ ok: true });
@@ -632,12 +680,15 @@ async function handleWebhook(req: any, res: any) {
         await tgApi('sendMessage', {
           chat_id: chatId,
           text:
-            '⚡ EV Route BY — свободные зарядки рядом\n\n' +
-            'Live: Malanka, Zaryadka, Forevo, Evika, BatteryFly.\n\n' +
-            '1) Отправьте геолокацию\n' +
-            '2) При необходимости сузьте фильтры\n' +
-            '3) «Найти свободные» → 🧭 маршрут\n\n' +
-            '/free — новый поиск',
+            '⚡ <b>EV Route BY</b>\n<b>Свободные зарядки рядом</b>\n\n' +
+            'Найду ближайшие ЭЗС с доступными коннекторами по актуальным данным операторов.\n\n' +
+            '<b>Как это работает</b>\n' +
+            '1. Отправьте свою геолокацию.\n' +
+            '2. Выберите разъём, мощность и оператора.\n' +
+            '3. Получите список свободных станций и откройте маршрут.\n\n' +
+            '<i>Live-статусы: Malanka · Zaryadka · Forevo · Evika · BatteryFly</i>\n\n' +
+            '/free — начать новый поиск',
+          parse_mode: 'HTML',
           reply_markup: locationKeyboard(),
         });
       } else if (text === '/free') {
