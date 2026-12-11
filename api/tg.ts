@@ -101,16 +101,18 @@ function filtersKeyboard(s: BotSession) {
         { text: `${on(s.connector === 'gbt')}GB/T`, callback_data: 'f:conn:gbt' },
       ],
       [
-        { text: `${on(s.connector === 'type2')}Type 2`, callback_data: 'f:conn:type2' },
+        { text: `${on(s.connector === 'type2')}Медленные AC`, callback_data: 'f:conn:type2' },
         { text: `${on(s.connector === 'any')}Любой DC`, callback_data: 'f:conn:any' },
       ],
-      [
-        { text: `${on(s.minPowerKw == null)}Любая`, callback_data: 'f:kw:any' },
-        { text: `${on(s.minPowerKw === 50)}50+`, callback_data: 'f:kw:50' },
-        { text: `${on(s.minPowerKw === 80)}80+`, callback_data: 'f:kw:80' },
-        { text: `${on(s.minPowerKw === 120)}120+`, callback_data: 'f:kw:120' },
-        { text: `${on(s.minPowerKw === 150)}150+`, callback_data: 'f:kw:150' },
-      ],
+      ...(s.connector === 'type2'
+        ? [[{ text: 'AC · фильтр мощности не применяется', callback_data: 'f:kw:any' }]]
+        : [[
+            { text: `${on(s.minPowerKw == null)}Любая`, callback_data: 'f:kw:any' },
+            { text: `${on(s.minPowerKw === 50)}50+`, callback_data: 'f:kw:50' },
+            { text: `${on(s.minPowerKw === 80)}80+`, callback_data: 'f:kw:80' },
+            { text: `${on(s.minPowerKw === 120)}120+`, callback_data: 'f:kw:120' },
+            { text: `${on(s.minPowerKw === 150)}150+`, callback_data: 'f:kw:150' },
+          ]]),
       [
         { text: `${on(!s.operator)}Все операторы`, callback_data: 'f:op:any' },
         { text: `${on(s.operator === 'malanka')}Malanka`, callback_data: 'f:op:malanka' },
@@ -148,9 +150,9 @@ function filtersSummary(s: BotSession): string {
       : s.connector === 'gbt'
         ? 'GB/T'
         : s.connector === 'type2'
-          ? 'Type2'
+          ? 'медленные AC'
           : 'CCS2';
-  const kw = s.minPowerKw == null ? 'любая' : `≥${s.minPowerKw} кВт`;
+  const kw = s.connector === 'type2' ? 'AC · без порога мощности' : s.minPowerKw == null ? 'любая' : `≥${s.minPowerKw} кВт`;
   const op = s.operator || 'все live';
   return `Разъём: ${conn}\nМощность: ${kw}\nОператор: ${op}`;
 }
@@ -160,8 +162,8 @@ function filtersPanelText(s: BotSession): string {
     '⚙️ <b>Фильтры поиска</b>',
     '<i>Выберите параметры. Поиск запустится кнопкой «Найти рядом» внизу.</i>',
     '',
-    `<b>Разъём:</b> ${escapeHtml(s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type 2' : 'CCS2')}`,
-    `<b>Мощность:</b> ${s.minPowerKw == null ? 'любая' : `от ${s.minPowerKw} кВт`}`,
+    `<b>Тип зарядки:</b> ${escapeHtml(s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'медленная AC (Type 2)' : 'CCS2')}`,
+    `<b>Мощность:</b> ${s.connector === 'type2' ? 'не фильтруется для AC' : s.minPowerKw == null ? 'любая' : `от ${s.minPowerKw} кВт`}`,
     `<b>Оператор:</b> ${escapeHtml(s.operator || 'любой')}`,
   ].join('\n');
 }
@@ -170,6 +172,20 @@ function escapeHtml(value: unknown): string {
   return String(value ?? '').replace(/[&<>"]/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;',
   })[ch] || ch);
+}
+
+function displayOperator(value: unknown): string {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'Оператор не указан';
+  const key = raw.toLowerCase().replace(/[\s_-]+/g, '');
+  const known: Record<string, string> = {
+    malanka: 'Malanka',
+    zaryadka: 'Zaryadka',
+    forevo: 'Forevo',
+    evika: 'Evika',
+    batteryfly: 'BatteryFly',
+  };
+  return known[key] || raw;
 }
 
 function formatResults(
@@ -185,8 +201,8 @@ function formatResults(
   s: BotSession,
 ): string {
   const filters = [
-    s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type 2' : 'CCS2',
-    s.minPowerKw == null ? 'любая мощность' : `${s.minPowerKw}+ кВт`,
+    s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'медленные AC' : 'CCS2',
+    ...(s.connector === 'type2' ? [] : [s.minPowerKw == null ? 'любая мощность' : `${s.minPowerKw}+ кВт`]),
     s.operator || 'все операторы',
   ].join(' · ');
 
@@ -206,16 +222,21 @@ function formatResults(
       : `${r.distanceKm.toFixed(1)} км`;
     const power = r.powerKw != null ? ` · ${Math.round(r.powerKw)} кВт` : '';
     const total = r.total > 0 ? `/${r.total}` : '';
-    return `<b>${i + 1}. ${escapeHtml(r.name)}</b> · ${dist}\n🟢 <b>${r.free}${total}</b> свободно · ${escapeHtml(r.connector)}${power}`;
+    const operator = displayOperator(r.operator);
+    return `<b>${i + 1}. ${escapeHtml(r.name)}</b>\n${escapeHtml(operator)} · ${dist}\n🟢 <b>Свободно ${r.free}${total}</b> · ${escapeHtml(r.connector)}${power}`;
   });
 
+  const countLabel = results.length === 1
+    ? 'свободная ЭЗС'
+    : results.length >= 2 && results.length <= 4
+      ? 'свободные ЭЗС'
+      : 'свободных ЭЗС';
   return [
-    `⚡ <b>${results.length} свободных ЭЗС рядом</b>`,
+    `⚡ <b>${results.length} ${countLabel} рядом</b>`,
     '',
     blocks.join('\n\n'),
     '',
-    `<i>${escapeHtml(filters)}</i>`,
-    '<i>Нажмите на станцию ниже, чтобы построить маршрут.</i>',
+    `<i>Фильтры: ${escapeHtml(filters)}</i>`,
   ].join('\n');
 }
 
@@ -246,6 +267,14 @@ function isGbt(label: unknown) {
   const s = String(label ?? '').toLowerCase().replace(/[\s_-]+/g, '');
   return s.includes('gbt') || s.includes('gb/t') || s === 'guobiao';
 }
+function isType2(label: unknown) {
+  const s = String(label ?? '')
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '')
+    .replace('type2c', 'type2');
+  // Match AC Type 2 only. Do not classify CCS Combo 2 as a slow Type 2 socket.
+  return s === 'type2' || s === 'type2ac' || s === 'actype2';
+}
 function isFree(status: unknown) {
   const s = String(status ?? '').toLowerCase().trim();
   return s === 'available' || s === 'free' || s === 'availableidle' || s === 'idle';
@@ -266,7 +295,7 @@ async function handleNearby(req: any, res: any) {
 
     const radiusKm = Math.min(80, Math.max(5, Number(body.radiusKm) || 30));
     const limit = Math.min(15, Math.max(1, Number(body.limit) || 5));
-    const minPowerKw =
+    const requestedMinPowerKw =
       body.minPowerKw === null || body.minPowerKw === undefined || body.minPowerKw === ''
         ? null
         : Number(body.minPowerKw);
@@ -275,6 +304,7 @@ async function handleNearby(req: any, res: any) {
       : body.connectors
         ? String(body.connectors).split(',')
         : ['ccs2', 'gbt'];
+    const minPowerKw = connectors.length === 1 && connectors[0] === 'type2' ? null : requestedMinPowerKw;
     const operatorFilter: string[] = Array.isArray(body.operators)
       ? body.operators.map((o: string) => String(o).toLowerCase())
       : body.operators
@@ -336,7 +366,8 @@ async function handleNearby(req: any, res: any) {
       const d = haversineKm(lat, lon, glat, glon);
       if (d > radiusKm) continue;
 
-      const op = String(g.operator || g.aggregator || '').toLowerCase();
+      const operatorRaw = g.operator || g.operator_name || g.network || g.aggregator || poles[0]?.operator || poles[0]?.aggregator || '';
+      const op = String(operatorRaw).toLowerCase();
       if (operatorFilter.length && !operatorFilter.some((f) => op.includes(f) || String(g.aggregator || '').toLowerCase().includes(f))) {
         continue;
       }
@@ -358,16 +389,31 @@ async function handleNearby(req: any, res: any) {
         }
       }
 
-      const powerRaw = [
-        g.ccs2_power,
-        g.ccs_power,
-        g.dc_power,
-        g.gbt_power,
-        ...poles.map((p: any) => p.dc_power ?? p.power_kw ?? p.power ?? p.kw ?? p.ac_power),
-      ]
+      const type2Poles = poles.filter((p: any) => {
+        const connectorValues = [
+          p.type, p.connector, p.connector_type, p.gun_type, p.standard,
+          p.gun1_type, p.gun2_type, p.gun3_type, p.gun4_type,
+          ...(Array.isArray(p.connectors) ? p.connectors.map((c: any) => c.label ?? c.type ?? c.gun_type) : []),
+        ];
+        return connectorValues.some(isType2);
+      });
+      const powerRaw = connectors.length === 1 && connectors[0] === 'type2'
+        ? [
+            g.type2_power,
+            g.ac_power,
+            ...type2Poles.flatMap((p: any) => [p.ac_power, p.power_kw, p.power, p.kw]),
+          ]
+        : [
+            g.ccs2_power,
+            g.ccs_power,
+            g.dc_power,
+            g.gbt_power,
+            ...poles.map((p: any) => p.dc_power ?? p.power_kw ?? p.power ?? p.kw),
+          ];
+      const normalizedPower = powerRaw
         .map((v) => Number(v))
         .filter((v) => Number.isFinite(v) && v > 0);
-      const powerKw = powerRaw.length ? Math.max(...powerRaw) : null;
+      const powerKw = normalizedPower.length ? Math.max(...normalizedPower) : null;
       if (minPowerKw != null && Number.isFinite(minPowerKw) && (powerKw == null || powerKw < minPowerKw)) {
         continue;
       }
@@ -381,7 +427,7 @@ async function handleNearby(req: any, res: any) {
         address: [g.city, g.address].filter(Boolean).join(', ') || '',
         lat: glat,
         lon: glon,
-        operator: g.operator || g.aggregator || poles[0]?.operator || '',
+        operator: operatorRaw,
         distanceKm: d,
         powerKw,
         externalIds: extIds,
@@ -417,16 +463,17 @@ async function handleNearby(req: any, res: any) {
           if (!label) continue;
           const ccs = isCcs(label);
           const gbt = isGbt(label);
+          const type2 = isType2(label);
           const want =
             (connectors.includes('ccs2') && ccs) ||
             (connectors.includes('gbt') && gbt) ||
-            (connectors.includes('type2') && /type\s*2|type2/i.test(String(label))) ||
+            (connectors.includes('type2') && type2) ||
             connectors.length === 0;
           if (!want) continue;
           total += 1;
           if (isFree(status)) {
             free += 1;
-            matched = ccs ? 'CCS' : gbt ? 'GB/T' : 'DC';
+            matched = ccs ? 'CCS' : gbt ? 'GB/T' : type2 ? 'Type 2 AC' : 'DC';
           }
         }
       } else {
@@ -441,19 +488,23 @@ async function handleNearby(req: any, res: any) {
           if (!g.type) continue;
           const ccs = isCcs(g.type);
           const gbt = isGbt(g.type);
+          const type2 = isType2(g.type);
           const want =
             (connectors.includes('ccs2') && ccs) ||
             (connectors.includes('gbt') && gbt) ||
+            (connectors.includes('type2') && type2) ||
             connectors.length === 0;
           if (!want) continue;
           total += 1;
           if (isFree(g.status)) {
             free += 1;
-            matched = ccs ? 'CCS' : gbt ? 'GB/T' : 'DC';
+            matched = ccs ? 'CCS' : gbt ? 'GB/T' : type2 ? 'Type 2 AC' : 'DC';
           }
         }
         // pole-level status fallback
-        if (total === 0 && isFree(pole.status)) {
+        if (total === 0 && connectors.includes('type2') && !connectors.includes('ccs2') && !connectors.includes('gbt')) {
+          // Type 2 must be explicitly identified; a generic pole status is not enough to classify AC.
+        } else if (total === 0 && isFree(pole.status)) {
           free = 1;
           total = 1;
         }
@@ -652,7 +703,7 @@ async function handleWebhook(req: any, res: any) {
         });
       } else if (data.startsWith('f:conn:')) {
         const v = data.split(':')[2] as ConnectorFilter;
-        const s = await patchSession(chatId, { connector: v });
+        const s = await patchSession(chatId, { connector: v, ...(v === 'type2' ? { minPowerKw: null } : {}) });
         await tgApi('editMessageText', {
           chat_id: chatId,
           message_id: cb.message.message_id,
@@ -662,7 +713,8 @@ async function handleWebhook(req: any, res: any) {
         });
       } else if (data.startsWith('f:kw:')) {
         const raw = data.split(':')[2];
-        const minPowerKw = raw === 'any' ? null : Number(raw);
+        const current = await getSession(chatId);
+        const minPowerKw = current.connector === 'type2' || raw === 'any' ? null : Number(raw);
         const s = await patchSession(chatId, { minPowerKw });
         await tgApi('editMessageText', {
           chat_id: chatId,
