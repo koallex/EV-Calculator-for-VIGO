@@ -6,6 +6,30 @@
       "destination": "/api/osm/stations?resource=elevation"
     },
     {
+      "source": "/api/auth/login",
+      "destination": "/api/auth?action=login"
+    },
+    {
+      "source": "/api/auth/logout",
+      "destination": "/api/auth?action=logout"
+    },
+    {
+      "source": "/api/auth/me",
+      "destination": "/api/auth?action=me"
+    },
+    {
+      "source": "/api/auth/register",
+      "destination": "/api/auth?action=register"
+    },
+    {
+      "source": "/api/telegram/webhook",
+      "destination": "/api/tg?route=webhook"
+    },
+    {
+      "source": "/api/chargers/nearby",
+      "destination": "/api/tg?route=nearby"
+    },
+    {
       "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
