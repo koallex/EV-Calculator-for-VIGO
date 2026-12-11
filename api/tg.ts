@@ -1,8 +1,6 @@
 /**
- * Single Serverless Function: Telegram webhook + nearby free chargers.
- * Rewrites (vercel.json):
- *   /api/telegram/webhook → /api/tg?route=webhook
- *   /api/chargers/nearby  → /api/tg?route=nearby
+ * Telegram webhook + nearby free chargers (single Vercel function).
+ * Rewrites: /api/telegram/webhook → ?route=webhook, /api/chargers/nearby → ?route=nearby
  */
 
 type Connector = 'ccs2' | 'gbt' | 'type2';
@@ -45,7 +43,13 @@ function locationKeyboard() {
     keyboard: [
       [{ text: '📍 Отправить геолокацию', request_location: true }],
       [{ text: '🔍 Искать у последней точки' }],
-    function filtersKeyboard(s: BotSession) {
+    ],
+    resize_keyboard: true,
+    one_time_keyboard: false,
+  };
+}
+
+function filtersKeyboard(s: BotSession) {
   const on = (v: boolean) => (v ? '✓ ' : '');
   return {
     inline_keyboard: [
@@ -62,9 +66,7 @@ function locationKeyboard() {
         { text: `${on(s.minPowerKw === 120)}≥120`, callback_data: 'f:kw:120' },
         { text: `${on(s.minPowerKw === 150)}≥150`, callback_data: 'f:kw:150' },
       ],
-      [
-        { text: `${on(!s.operator)}Все операторы`, callback_data: 'f:op:any' },
-      ],
+      [{ text: `${on(!s.operator)}Все операторы`, callback_data: 'f:op:any' }],
       [
         { text: `${on(s.operator === 'malanka')}Malanka`, callback_data: 'f:op:malanka' },
         { text: `${on(s.operator === 'zaryadka')}Zaryadka`, callback_data: 'f:op:zaryadka' },
@@ -74,18 +76,10 @@ function locationKeyboard() {
         { text: `${on(s.operator === 'evika')}Evika`, callback_data: 'f:op:evika' },
         { text: `${on(s.operator === 'batteryfly')}BatteryFly`, callback_data: 'f:op:batteryfly' },
       ],
-      [
-        { text: '🔍 Найти свободные', callback_data: 'f:search' },
-      ],
+      [{ text: '🔍 Найти свободные', callback_data: 'f:search' }],
       [
         { text: '🔄 Сбросить фильтры', callback_data: 'f:reset' },
         { text: '📍 Новая точка', callback_data: 'f:reloc' },
-      ],
-    ],
-  };
-}
-
-брос фильтров', callback_data: 'f:reset' },
       ],
     ],
   };
@@ -112,9 +106,15 @@ function resultsKeyboard(items: { naviUrl: string; name: string; distanceKm?: nu
 
 function filtersSummary(s: BotSession): string {
   const conn =
-    s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type2' : 'CCS2';
+    s.connector === 'any'
+      ? 'любой DC'
+      : s.connector === 'gbt'
+        ? 'GB/T'
+        : s.connector === 'type2'
+          ? 'Type2'
+          : 'CCS2';
   const kw = s.minPowerKw == null ? 'любая' : `≥${s.minPowerKw} кВт`;
-  const op = s.operator || 'любой';
+  const op = s.operator || 'все live';
   return `Разъём: ${conn}\nМощность: ${kw}\nОператор: ${op}`;
 }
 
@@ -132,9 +132,9 @@ function formatResults(
 ): string {
   if (!results.length) {
     return (
-      'Свободных станций по заданным фильтрам не найдено.\n\n' +
+      'Свободных станций по фильтрам не найдено.\n\n' +
       filtersSummary(s) +
-      '\n\nПопробуйте ослабить мощность или выбрать «любой» оператор.'
+      '\n\nПопробуйте «кВт: любая» или «Все операторы».'
     );
   }
   const lines = [`⚡ Свободные рядом · ${results.length}`, filtersSummary(s), ''];
@@ -149,7 +149,7 @@ function formatResults(
       '',
     );
   });
-  lines.push('Нажмите 🧭 чтобы открыть маршрут в навигаторе.');
+  lines.push('Нажмите 🧭 — открыть маршрут.');
   return lines.join('\n');
 }
 
@@ -184,6 +184,7 @@ function isFree(status: unknown) {
   const s = String(status ?? '').toLowerCase().trim();
   return s === 'available' || s === 'free' || s === 'availableidle' || s === 'idle';
 }
+
 
 async function handleNearby(req: any, res: any) {
   if (req.method !== 'POST' && req.method !== 'GET') {
@@ -469,6 +470,8 @@ async function handleNearby(req: any, res: any) {
   }
 }
 
+
+
 async function tgApi(method: string, body: Record<string, unknown>) {
   const TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
   const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
@@ -619,7 +622,7 @@ async function handleWebhook(req: any, res: any) {
         const s = getSession(chatId);
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Локация принята.\nНастройте фильтры и нажмите «Искать».\n\n' + filtersSummary(s),
+          text: 'Локация принята.\nНастройте фильтры и нажмите «Найти свободные».\n\n' + filtersSummary(s),
           reply_markup: filtersKeyboard(s),
         });
         return res.status(200).json({ ok: true });
@@ -630,7 +633,7 @@ async function handleWebhook(req: any, res: any) {
           chat_id: chatId,
           text:
             '⚡ EV Route BY — свободные зарядки рядом\n\n' +
-            'Live-операторы: Malanka, Zaryadka, Forevo, Evika, BatteryFly.\n\n' +
+            'Live: Malanka, Zaryadka, Forevo, Evika, BatteryFly.\n\n' +
             '1) Отправьте геолокацию\n' +
             '2) При необходимости сузьте фильтры\n' +
             '3) «Найти свободные» → 🧭 маршрут\n\n' +
@@ -648,7 +651,7 @@ async function handleWebhook(req: any, res: any) {
       } else {
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Отправьте геолокацию кнопкой ниже или команду /free',
+          text: 'Отправьте геолокацию кнопкой ниже или /free',
           reply_markup: locationKeyboard(),
         });
       }
@@ -665,10 +668,8 @@ export default async function handler(req: any, res: any) {
   const route = String(req.query?.route || '').toLowerCase();
 
   if (route === 'nearby') return handleNearby(req, res);
-
   if (route === 'webhook') return handleWebhook(req, res);
 
-  // Auto-detect
   if (
     req.method === 'POST' &&
     req.body &&
