@@ -1,3 +1,5 @@
+import { Redis } from '@upstash/redis';
+
 /**
  * Telegram webhook + nearby free chargers (single Vercel function).
  * Rewrites: /api/telegram/webhook → ?route=webhook, /api/chargers/nearby → ?route=nearby
@@ -9,8 +11,6 @@ type ConnectorFilter = 'ccs2' | 'gbt' | 'type2' | 'any';
 const LIVE_OPERATORS = ['forevo', 'malanka', 'zaryadka', 'batteryfly', 'evika'] as const;
 
 interface BotSession {
-  lat?: number;
-  lon?: number;
   connector: ConnectorFilter;
   minPowerKw: number | null;
   operator: string | null;
@@ -18,34 +18,77 @@ interface BotSession {
 }
 
 const sessionStore = new Map<number, BotSession>();
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 90;
+const SESSION_KEY_PREFIX = 'evroute:telegram:session:';
+let redisClient: Redis | null | undefined;
 
-function getSession(chatId: number): BotSession {
-  const s = sessionStore.get(chatId);
-  if (s) return s;
-  const fresh: BotSession = {
+function getRedis(): Redis | null {
+  if (redisClient !== undefined) return redisClient;
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) {
+    redisClient = null;
+    return null;
+  }
+  try {
+    redisClient = new Redis({ url, token });
+  } catch (error) {
+    console.error('[telegram] Redis init failed:', error);
+    redisClient = null;
+  }
+  return redisClient;
+}
+
+function freshSession(): BotSession {
+  return {
     connector: 'any',
     minPowerKw: null,
     operator: null,
     updatedAt: Date.now(),
   };
+}
+
+async function getSession(chatId: number): Promise<BotSession> {
+  const redis = getRedis();
+  if (redis) {
+    try {
+      const saved = await redis.get<BotSession>(`${SESSION_KEY_PREFIX}${chatId}`);
+      if (saved) {
+        sessionStore.set(chatId, saved);
+        return saved;
+      }
+    } catch (error) {
+      console.error('[telegram] Redis session read failed:', error);
+    }
+  }
+  const cached = sessionStore.get(chatId);
+  if (cached) return cached;
+  const fresh = freshSession();
   sessionStore.set(chatId, fresh);
   return fresh;
 }
 
-function patchSession(chatId: number, patch: Partial<BotSession>): BotSession {
-  const s = { ...getSession(chatId), ...patch, updatedAt: Date.now() };
+async function patchSession(chatId: number, patch: Partial<BotSession>): Promise<BotSession> {
+  const s = { ...(await getSession(chatId)), ...patch, updatedAt: Date.now() };
   sessionStore.set(chatId, s);
+  const redis = getRedis();
+  if (redis) {
+    try {
+      await redis.set(`${SESSION_KEY_PREFIX}${chatId}`, s, { ex: SESSION_TTL_SECONDS });
+    } catch (error) {
+      console.error('[telegram] Redis session write failed:', error);
+    }
+  }
   return s;
 }
 
 function locationKeyboard() {
   return {
-    keyboard: [
-      [{ text: '📍 Отправить геолокацию', request_location: true }],
-      [{ text: '🔍 Искать у последней точки' }],
-    ],
+    keyboard: [[{ text: '⚡ Найти рядом', request_location: true }]],
     resize_keyboard: true,
     one_time_keyboard: false,
+    is_persistent: true,
+    input_field_placeholder: 'Нажмите «Найти рядом»',
   };
 }
 
@@ -56,6 +99,9 @@ function filtersKeyboard(s: BotSession) {
       [
         { text: `${on(s.connector === 'ccs2')}CCS2`, callback_data: 'f:conn:ccs2' },
         { text: `${on(s.connector === 'gbt')}GB/T`, callback_data: 'f:conn:gbt' },
+      ],
+      [
+        { text: `${on(s.connector === 'type2')}Type 2`, callback_data: 'f:conn:type2' },
         { text: `${on(s.connector === 'any')}Любой DC`, callback_data: 'f:conn:any' },
       ],
       [
@@ -65,20 +111,19 @@ function filtersKeyboard(s: BotSession) {
         { text: `${on(s.minPowerKw === 120)}120+`, callback_data: 'f:kw:120' },
         { text: `${on(s.minPowerKw === 150)}150+`, callback_data: 'f:kw:150' },
       ],
-      [{ text: `${on(!s.operator)}Все операторы`, callback_data: 'f:op:any' }],
       [
+        { text: `${on(!s.operator)}Все операторы`, callback_data: 'f:op:any' },
         { text: `${on(s.operator === 'malanka')}Malanka`, callback_data: 'f:op:malanka' },
         { text: `${on(s.operator === 'zaryadka')}Zaryadka`, callback_data: 'f:op:zaryadka' },
-        { text: `${on(s.operator === 'forevo')}Forevo`, callback_data: 'f:op:forevo' },
       ],
       [
+        { text: `${on(s.operator === 'forevo')}Forevo`, callback_data: 'f:op:forevo' },
         { text: `${on(s.operator === 'evika')}Evika`, callback_data: 'f:op:evika' },
         { text: `${on(s.operator === 'batteryfly')}BatteryFly`, callback_data: 'f:op:batteryfly' },
       ],
-      [{ text: '⚡ Показать свободные ЭЗС', callback_data: 'f:search' }],
       [
-        { text: 'Сбросить', callback_data: 'f:reset' },
-        { text: '📍 Изменить точку', callback_data: 'f:reloc' },
+        { text: 'Сбросить фильтры', callback_data: 'f:reset' },
+        { text: 'Готово', callback_data: 'f:done' },
       ],
     ],
   };
@@ -86,20 +131,13 @@ function filtersKeyboard(s: BotSession) {
 
 function resultsKeyboard(items: { naviUrl: string; name: string; distanceKm?: number }[]) {
   const rows: any[] = items.map((it, i) => {
-    const dist =
-      it.distanceKm != null
-        ? it.distanceKm < 1
-          ? `${Math.round(it.distanceKm * 1000)}м`
-          : `${it.distanceKm.toFixed(1)}км`
-        : '';
-    const label = `${i + 1}. ${dist ? dist + ' · ' : ''}${it.name}`.slice(0, 60);
-    return [{ text: `🧭 ${label}`, url: it.naviUrl }];
+    const dist = it.distanceKm != null
+      ? (it.distanceKm < 1 ? `${Math.round(it.distanceKm * 1000)} м` : `${it.distanceKm.toFixed(1)} км`)
+      : '';
+    const shortName = String(it.name || 'Станция').slice(0, 34);
+    return [{ text: `${i + 1} · ${shortName}${dist ? ` · ${dist}` : ''}`.slice(0, 60), url: it.naviUrl }];
   });
-  rows.push([
-    { text: '🔄 Обновить', callback_data: 'f:search' },
-    { text: '⚙️ Фильтры', callback_data: 'f:menu' },
-  ]);
-  rows.push([{ text: '📍 Другая геолокация', callback_data: 'f:reloc' }]);
+  rows.push([{ text: '⚙️ Фильтры', callback_data: 'f:menu' }]);
   return { inline_keyboard: rows };
 }
 
@@ -119,13 +157,12 @@ function filtersSummary(s: BotSession): string {
 
 function filtersPanelText(s: BotSession): string {
   return [
-    '⚙️ <b>Настройки поиска</b>',
-    '<i>Нажимайте на параметры, чтобы выбрать подходящие.</i>',
+    '⚙️ <b>Фильтры поиска</b>',
+    '<i>Выберите параметры. Поиск запустится кнопкой «Найти рядом» внизу.</i>',
     '',
-    '<b>Сейчас выбрано</b>',
-    `🔌 Разъём: ${escapeHtml(s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type 2' : 'CCS2')}`,
-    `⚡ Мощность: ${s.minPowerKw == null ? 'любая' : `от ${s.minPowerKw} кВт`}`,
-    `🏢 Оператор: ${escapeHtml(s.operator || 'любой')}`,
+    `<b>Разъём:</b> ${escapeHtml(s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type 2' : 'CCS2')}`,
+    `<b>Мощность:</b> ${s.minPowerKw == null ? 'любая' : `от ${s.minPowerKw} кВт`}`,
+    `<b>Оператор:</b> ${escapeHtml(s.operator || 'любой')}`,
   ].join('\n');
 }
 
@@ -147,21 +184,19 @@ function formatResults(
   }>,
   s: BotSession,
 ): string {
-  const filters = filtersSummary(s)
-    .split('\n')
-    .map((line) => `  · ${escapeHtml(line)}`)
-    .join('\n');
+  const filters = [
+    s.connector === 'any' ? 'любой DC' : s.connector === 'gbt' ? 'GB/T' : s.connector === 'type2' ? 'Type 2' : 'CCS2',
+    s.minPowerKw == null ? 'любая мощность' : `${s.minPowerKw}+ кВт`,
+    s.operator || 'все операторы',
+  ].join(' · ');
 
   if (!results.length) {
     return [
-      '🔎 <b>Поблизости пока нет свободных ЭЗС</b>',
+      '🔎 <b>Свободных ЭЗС рядом не найдено</b>',
       '',
-      'По текущим параметрам свободные коннекторы не найдены.',
+      'Попробуйте изменить фильтры или нажмите «Найти рядом» внизу, чтобы обновить поиск.',
       '',
-      '<b>Ваш поиск</b>',
-      filters,
-      '',
-      'Попробуйте выбрать другой разъём, снизить минимальную мощность или снять ограничение по оператору.',
+      `<i>${escapeHtml(filters)}</i>`,
     ].join('\n');
   }
 
@@ -169,26 +204,18 @@ function formatResults(
     const dist = r.distanceKm < 1
       ? `${Math.round(r.distanceKm * 1000)} м`
       : `${r.distanceKm.toFixed(1)} км`;
-    const power = r.powerKw != null ? ` · до ${Math.round(r.powerKw)} кВт` : '';
+    const power = r.powerKw != null ? ` · ${Math.round(r.powerKw)} кВт` : '';
     const total = r.total > 0 ? `/${r.total}` : '';
-    return [
-      `<b>${i + 1}. ${escapeHtml(r.name)}</b>`,
-      `📍 ${dist} от вас`,
-      `🟢 <b>${r.free}${total}</b> свободно · ${escapeHtml(r.connector)}${power}`,
-      `🏢 ${escapeHtml(r.operator || 'Оператор не указан')}`,
-    ].join('\n');
+    return `<b>${i + 1}. ${escapeHtml(r.name)}</b> · ${dist}\n🟢 <b>${r.free}${total}</b> свободно · ${escapeHtml(r.connector)}${power}`;
   });
 
   return [
-    `⚡ <b>Найдено свободных ЭЗС: ${results.length}</b>`,
-    '<i>Данные о доступности получены в live-режиме</i>',
+    `⚡ <b>${results.length} свободных ЭЗС рядом</b>`,
     '',
-    blocks.join('\n\n────────────\n\n'),
+    blocks.join('\n\n'),
     '',
-    '<b>Параметры поиска</b>',
-    filters,
-    '',
-    'Нажмите кнопку под станцией, чтобы построить маршрут.',
+    `<i>${escapeHtml(filters)}</i>`,
+    '<i>Нажмите на станцию ниже, чтобы построить маршрут.</i>',
   ].join('\n');
 }
 
@@ -526,26 +553,17 @@ function connectorsFromSession(s: BotSession): string[] {
   return [s.connector];
 }
 
-async function runSearch(chatId: number, origin: string) {
-  const s = getSession(chatId);
-  if (s.lat == null || s.lon == null) {
-    await tgApi('sendMessage', {
-      chat_id: chatId,
-      text: 'Сначала отправьте геолокацию 📍',
-      reply_markup: locationKeyboard(),
-    });
-    return;
-  }
-
-  await tgApi('sendMessage', { chat_id: chatId, text: 'Ищу свободные станции…' });
+async function runSearch(chatId: number, origin: string, location: { lat: number; lon: number }) {
+  const s = await getSession(chatId);
+  await tgApi('sendMessage', { chat_id: chatId, text: 'Ищу свободные ЭЗС…', reply_markup: locationKeyboard() });
 
   try {
     const res = await fetch(`${origin}/api/tg?route=nearby`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        lat: s.lat,
-        lon: s.lon,
+        lat: location.lat,
+        lon: location.lon,
         radiusKm: 35,
         limit: 5,
         connectors: connectorsFromSession(s),
@@ -557,7 +575,8 @@ async function runSearch(chatId: number, origin: string) {
     if (!res.ok || !data.ok) {
       await tgApi('sendMessage', {
         chat_id: chatId,
-        text: `Не удалось получить станции: ${data.error || res.status}`,
+        text: `Не удалось выполнить поиск. Попробуйте ещё раз.`,
+        reply_markup: locationKeyboard(),
       });
       return;
     }
@@ -568,10 +587,12 @@ async function runSearch(chatId: number, origin: string) {
       parse_mode: 'HTML',
       reply_markup: resultsKeyboard(results),
     });
+    // Keep the persistent bottom search button available after every result.
   } catch (e) {
     await tgApi('sendMessage', {
       chat_id: chatId,
-      text: `Ошибка поиска: ${e instanceof Error ? e.message : String(e)}`,
+      text: 'Не удалось выполнить поиск. Попробуйте ещё раз.',
+      reply_markup: locationKeyboard(),
     });
   }
 }
@@ -603,7 +624,7 @@ async function handleWebhook(req: any, res: any) {
       await tgApi('answerCallbackQuery', { callback_query_id: cb.id });
 
       if (data === 'f:menu') {
-        const s = getSession(chatId);
+        const s = await getSession(chatId);
         await tgApi('sendMessage', {
           chat_id: chatId,
           text: filtersPanelText(s),
@@ -611,7 +632,10 @@ async function handleWebhook(req: any, res: any) {
           reply_markup: filtersKeyboard(s),
         });
       } else if (data === 'f:search') {
-        await runSearch(chatId, origin);
+        await tgApi('sendMessage', { chat_id: chatId, text: 'Нажмите «⚡ Найти рядом» внизу — бот получит вашу текущую геолокацию.', reply_markup: locationKeyboard() });
+      } else if (data === 'f:done') {
+        const s = await getSession(chatId);
+        await tgApi('sendMessage', { chat_id: chatId, text: `Фильтры сохранены: ${filtersSummary(s)}\n\nНажмите «⚡ Найти рядом» внизу.`, reply_markup: locationKeyboard() });
       } else if (data === 'f:reloc') {
         await tgApi('sendMessage', {
           chat_id: chatId,
@@ -619,15 +643,16 @@ async function handleWebhook(req: any, res: any) {
           reply_markup: locationKeyboard(),
         });
       } else if (data === 'f:reset') {
-        const s = patchSession(chatId, { connector: 'any', minPowerKw: null, operator: null });
+        const s = await patchSession(chatId, { connector: 'any', minPowerKw: null, operator: null });
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Фильтры сброшены.\n' + filtersSummary(s),
+          text: filtersPanelText(s),
+          parse_mode: 'HTML',
           reply_markup: filtersKeyboard(s),
         });
       } else if (data.startsWith('f:conn:')) {
         const v = data.split(':')[2] as ConnectorFilter;
-        const s = patchSession(chatId, { connector: v });
+        const s = await patchSession(chatId, { connector: v });
         await tgApi('editMessageText', {
           chat_id: chatId,
           message_id: cb.message.message_id,
@@ -638,7 +663,7 @@ async function handleWebhook(req: any, res: any) {
       } else if (data.startsWith('f:kw:')) {
         const raw = data.split(':')[2];
         const minPowerKw = raw === 'any' ? null : Number(raw);
-        const s = patchSession(chatId, { minPowerKw });
+        const s = await patchSession(chatId, { minPowerKw });
         await tgApi('editMessageText', {
           chat_id: chatId,
           message_id: cb.message.message_id,
@@ -648,7 +673,7 @@ async function handleWebhook(req: any, res: any) {
         });
       } else if (data.startsWith('f:op:')) {
         const raw = data.split(':')[2];
-        const s = patchSession(chatId, { operator: raw === 'any' ? null : raw });
+        const s = await patchSession(chatId, { operator: raw === 'any' ? null : raw });
         await tgApi('editMessageText', {
           chat_id: chatId,
           message_id: cb.message.message_id,
@@ -665,44 +690,45 @@ async function handleWebhook(req: any, res: any) {
       const text = String(msg.text || '').trim();
 
       if (msg.location) {
-        patchSession(chatId, { lat: msg.location.latitude, lon: msg.location.longitude });
-        const s = getSession(chatId);
-        await tgApi('sendMessage', {
-          chat_id: chatId,
-          text: '📍 <b>Местоположение получено</b>\nНастройте параметры и запустите поиск свободных ЭЗС.\n\n<b>Параметры поиска</b>\n' + filtersSummary(s),
-          parse_mode: 'HTML',
-          reply_markup: filtersKeyboard(s),
-        });
+        // Use the fresh coordinates only for this search; do not persist location history.
+        await runSearch(chatId, origin, { lat: msg.location.latitude, lon: msg.location.longitude });
         return res.status(200).json({ ok: true });
       }
 
       if (text === '/start' || text === '/help') {
+        const s = await getSession(chatId);
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text:
-            '⚡ <b>EV Route BY</b>\n<b>Свободные зарядки рядом</b>\n\n' +
-            'Найду ближайшие ЭЗС с доступными коннекторами по актуальным данным операторов.\n\n' +
-            '<b>Как это работает</b>\n' +
-            '1. Отправьте свою геолокацию.\n' +
-            '2. Выберите разъём, мощность и оператора.\n' +
-            '3. Получите список свободных станций и откройте маршрут.\n\n' +
-            '<i>Live-статусы: Malanka · Zaryadka · Forevo · Evika · BatteryFly</i>\n\n' +
-            '/free — начать новый поиск',
+          text: [
+            '⚡ <b>EV Route BY</b>',
+            '<b>Свободные зарядки рядом</b>',
+            '',
+            'Нажмите <b>«Найти рядом»</b> внизу — я определю ваше местоположение и покажу ближайшие свободные ЭЗС.',
+            '',
+            `<i>Фильтры: ${escapeHtml(filtersSummary(s).replace(/\n/g, ' · '))}</i>`,
+            'Фильтры можно изменить кнопкой под результатами или командой /filters.',
+          ].join('\n'),
           parse_mode: 'HTML',
           reply_markup: locationKeyboard(),
         });
-      } else if (text === '/free') {
+      } else if (text === '/filters') {
+        const s = await getSession(chatId);
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Отправьте текущую геолокацию:',
+          text: filtersPanelText(s),
+          parse_mode: 'HTML',
+          reply_markup: filtersKeyboard(s),
+        });
+      } else if (text === '/free' || text === '⚡ Найти рядом') {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: 'Нажмите кнопку «⚡ Найти рядом» внизу, чтобы передать текущую геолокацию.',
           reply_markup: locationKeyboard(),
         });
-      } else if (text.includes('Искать у последней') || text === '🔍 Искать') {
-        await runSearch(chatId, origin);
       } else {
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Отправьте геолокацию кнопкой ниже или /free',
+          text: 'Для поиска нажмите «⚡ Найти рядом» внизу.',
           reply_markup: locationKeyboard(),
         });
       }
