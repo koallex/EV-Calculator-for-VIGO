@@ -25,8 +25,8 @@ function getSession(chatId: number): BotSession {
   const s = sessionStore.get(chatId);
   if (s) return s;
   const fresh: BotSession = {
-    connector: 'ccs2',
-    minPowerKw: 80,
+    connector: 'any',
+    minPowerKw: null,
     operator: null,
     updatedAt: Date.now(),
   };
@@ -42,47 +42,71 @@ function patchSession(chatId: number, patch: Partial<BotSession>): BotSession {
 
 function locationKeyboard() {
   return {
-    keyboard: [[{ text: '📍 Моя геолокация', request_location: true }]],
-    resize_keyboard: true,
-    one_time_keyboard: true,
-  };
-}
-
-function filtersKeyboard(s: BotSession) {
-  const mark = (on: boolean) => (on ? '✓ ' : '');
+    keyboard: [
+      [{ text: '📍 Отправить геолокацию', request_location: true }],
+      [{ text: '🔍 Искать у последней точки' }],
+    function filtersKeyboard(s: BotSession) {
+  const on = (v: boolean) => (v ? '✓ ' : '');
   return {
     inline_keyboard: [
       [
-        { text: `${mark(s.connector === 'ccs2')}CCS2`, callback_data: 'f:conn:ccs2' },
-        { text: `${mark(s.connector === 'gbt')}GB/T`, callback_data: 'f:conn:gbt' },
-        { text: `${mark(s.connector === 'any')}Любой DC`, callback_data: 'f:conn:any' },
+        { text: `${on(s.connector === 'ccs2')}CCS2`, callback_data: 'f:conn:ccs2' },
+        { text: `${on(s.connector === 'gbt')}GB/T`, callback_data: 'f:conn:gbt' },
+        { text: `${on(s.connector === 'type2')}Type 2`, callback_data: 'f:conn:type2' },
+        { text: `${on(s.connector === 'any')}Любой`, callback_data: 'f:conn:any' },
       ],
       [
-        { text: `${mark(s.minPowerKw == null)}кВт любая`, callback_data: 'f:kw:any' },
-        { text: `${mark(s.minPowerKw === 50)}≥50`, callback_data: 'f:kw:50' },
-        { text: `${mark(s.minPowerKw === 80)}≥80`, callback_data: 'f:kw:80' },
-        { text: `${mark(s.minPowerKw === 120)}≥120`, callback_data: 'f:kw:120' },
-      ],
-      [{ text: `${mark(!s.operator)}Оператор: любой`, callback_data: 'f:op:any' }],
-      [
-        { text: `${mark(s.operator === 'malanka')}Malanka`, callback_data: 'f:op:malanka' },
-        { text: `${mark(s.operator === 'zaryadka')}Zaryadka`, callback_data: 'f:op:zaryadka' },
-        { text: `${mark(s.operator === 'evika')}Evika`, callback_data: 'f:op:evika' },
+        { text: `${on(s.minPowerKw == null)}кВт: любая`, callback_data: 'f:kw:any' },
+        { text: `${on(s.minPowerKw === 50)}≥50`, callback_data: 'f:kw:50' },
+        { text: `${on(s.minPowerKw === 80)}≥80`, callback_data: 'f:kw:80' },
+        { text: `${on(s.minPowerKw === 120)}≥120`, callback_data: 'f:kw:120' },
+        { text: `${on(s.minPowerKw === 150)}≥150`, callback_data: 'f:kw:150' },
       ],
       [
-        { text: '✅ Искать', callback_data: 'f:search' },
-        { text: '🔄 Сброс фильтров', callback_data: 'f:reset' },
+        { text: `${on(!s.operator)}Все операторы`, callback_data: 'f:op:any' },
+      ],
+      [
+        { text: `${on(s.operator === 'malanka')}Malanka`, callback_data: 'f:op:malanka' },
+        { text: `${on(s.operator === 'zaryadka')}Zaryadka`, callback_data: 'f:op:zaryadka' },
+        { text: `${on(s.operator === 'forevo')}Forevo`, callback_data: 'f:op:forevo' },
+      ],
+      [
+        { text: `${on(s.operator === 'evika')}Evika`, callback_data: 'f:op:evika' },
+        { text: `${on(s.operator === 'batteryfly')}BatteryFly`, callback_data: 'f:op:batteryfly' },
+      ],
+      [
+        { text: '🔍 Найти свободные', callback_data: 'f:search' },
+      ],
+      [
+        { text: '🔄 Сбросить фильтры', callback_data: 'f:reset' },
+        { text: '📍 Новая точка', callback_data: 'f:reloc' },
       ],
     ],
   };
 }
 
-function resultsKeyboard(items: { naviUrl: string; name: string }[]) {
-  const rows = items.map((it, i) => [
-    { text: `🧭 ${i + 1}. ${it.name.slice(0, 28)}`, url: it.naviUrl },
+брос фильтров', callback_data: 'f:reset' },
+      ],
+    ],
+  };
+}
+
+function resultsKeyboard(items: { naviUrl: string; name: string; distanceKm?: number }[]) {
+  const rows: any[] = items.map((it, i) => {
+    const dist =
+      it.distanceKm != null
+        ? it.distanceKm < 1
+          ? `${Math.round(it.distanceKm * 1000)}м`
+          : `${it.distanceKm.toFixed(1)}км`
+        : '';
+    const label = `${i + 1}. ${dist ? dist + ' · ' : ''}${it.name}`.slice(0, 60);
+    return [{ text: `🧭 ${label}`, url: it.naviUrl }];
+  });
+  rows.push([
+    { text: '🔄 Обновить', callback_data: 'f:search' },
+    { text: '⚙️ Фильтры', callback_data: 'f:menu' },
   ]);
-  rows.push([{ text: '🔄 Обновить поиск', callback_data: 'f:search' } as any]);
-  rows.push([{ text: '⚙️ Фильтры', callback_data: 'f:menu' } as any]);
+  rows.push([{ text: '📍 Другая геолокация', callback_data: 'f:reloc' }]);
   return { inline_keyboard: rows };
 }
 
@@ -544,8 +568,14 @@ async function handleWebhook(req: any, res: any) {
         });
       } else if (data === 'f:search') {
         await runSearch(chatId, origin);
+      } else if (data === 'f:reloc') {
+        await tgApi('sendMessage', {
+          chat_id: chatId,
+          text: 'Отправьте новую геолокацию:',
+          reply_markup: locationKeyboard(),
+        });
       } else if (data === 'f:reset') {
-        const s = patchSession(chatId, { connector: 'ccs2', minPowerKw: 80, operator: null });
+        const s = patchSession(chatId, { connector: 'any', minPowerKw: null, operator: null });
         await tgApi('sendMessage', {
           chat_id: chatId,
           text: 'Фильтры сброшены.\n' + filtersSummary(s),
@@ -599,11 +629,12 @@ async function handleWebhook(req: any, res: any) {
         await tgApi('sendMessage', {
           chat_id: chatId,
           text:
-            'EV Route BY — поиск ближайших свободных ЭЗС по Беларуси.\n\n' +
-            '1. Отправьте геолокацию\n' +
-            '2. Выберите разъём, мощность, оператора\n' +
-            '3. Получите список и откройте навигатор\n\n' +
-            'Команды: /free — новый поиск',
+            '⚡ EV Route BY — свободные зарядки рядом\n\n' +
+            'Live-операторы: Malanka, Zaryadka, Forevo, Evika, BatteryFly.\n\n' +
+            '1) Отправьте геолокацию\n' +
+            '2) При необходимости сузьте фильтры\n' +
+            '3) «Найти свободные» → 🧭 маршрут\n\n' +
+            '/free — новый поиск',
           reply_markup: locationKeyboard(),
         });
       } else if (text === '/free') {
@@ -612,10 +643,12 @@ async function handleWebhook(req: any, res: any) {
           text: 'Отправьте текущую геолокацию:',
           reply_markup: locationKeyboard(),
         });
+      } else if (text.includes('Искать у последней') || text === '🔍 Искать') {
+        await runSearch(chatId, origin);
       } else {
         await tgApi('sendMessage', {
           chat_id: chatId,
-          text: 'Отправьте геолокацию или /free',
+          text: 'Отправьте геолокацию кнопкой ниже или команду /free',
           reply_markup: locationKeyboard(),
         });
       }
