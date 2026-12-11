@@ -1,4 +1,4 @@
 EV-Route-BY
-Application version: 1.07
-Build package: 1.07
-HUD dual SOC hero + teal polish
+Application version: 1.08
+Build package: 1.08
+Compact header + prior light UI

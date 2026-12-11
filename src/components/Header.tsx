@@ -1,5 +1,5 @@
 import React from 'react';
-import { Car, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { UserSettings } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { getVehicleProfile } from '../data/vehicleProfiles';
@@ -15,9 +15,9 @@ interface HeaderProps {
 }
 
 /**
- * Slim header: brand + primary CTA only.
- * Theme, About, Admin, Logout live under Settings («Ещё») so landscape
- * (where this header is hidden) still has a path via the bottom nav.
+ * Ultra-compact top bar: vehicle name + capacity, one icon CTA.
+ * No subtitle, no logo block — more space for map/content in portrait.
+ * Theme / About / Admin stay under Settings («Ещё»). Hidden in landscape.
  */
 export const Header: React.FC<HeaderProps> = ({
   settings,
@@ -26,40 +26,36 @@ export const Header: React.FC<HeaderProps> = ({
   const isDark = settings.theme !== 'light';
   const profile = getVehicleProfile(settings.vehicleProfileId);
   const carTitle = profile.isCustom ? 'Свой автомобиль' : profile.displayName;
+  const capacity =
+    typeof settings.batteryCapacityKwh === 'number'
+      ? Number(settings.batteryCapacityKwh.toFixed(settings.batteryCapacityKwh % 1 ? 1 : 0))
+      : settings.batteryCapacityKwh;
 
   return (
     <header
       id="main-header"
-      className={`sticky top-0 z-30 backdrop-blur-md px-4 pt-[max(env(safe-area-inset-top,0px),12px)] pb-3 border-b transition-colors ${
+      className={`sticky top-0 z-30 px-3 pt-[max(env(safe-area-inset-top,0px),6px)] pb-1.5 border-b transition-colors ${
         isDark
-          ? 'bg-slate-950/80 border-slate-800/60 text-slate-100'
-          : 'bg-white/80 border-slate-200/80 text-slate-900 shadow-xs'
+          ? 'bg-slate-950/90 border-slate-800/50 text-slate-100'
+          : 'bg-[#f4f6f8]/95 border-slate-200/70 text-slate-900'
       }`}
     >
-      <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-teal-700 flex items-center justify-center shadow-sm shadow-teal-700/20 text-white shrink-0">
-            <Car className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className={`text-sm font-bold tracking-tight truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                {carTitle}
-              </h1>
-              <span
-                className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md border shrink-0 ${
-                  isDark
-                    ? 'bg-cyan-950/60 text-cyan-400 border-cyan-800/50'
-                    : 'bg-teal-50 text-teal-800 border-teal-200/80'
-                }`}
-              >
-                {settings.batteryCapacityKwh} кВт⋅ч
-              </span>
-            </div>
-            <p className={`text-[11px] font-medium truncate ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              Планировщик поездок по Беларуси
-            </p>
-          </div>
+      <div className="max-w-4xl mx-auto flex items-center gap-2 min-h-[32px]">
+        <div className="min-w-0 flex-1 flex items-baseline gap-1.5">
+          <h1
+            className={`text-[13px] font-semibold tracking-tight truncate leading-none ${
+              isDark ? 'text-slate-100' : 'text-slate-800'
+            }`}
+          >
+            {carTitle}
+          </h1>
+          <span
+            className={`text-[11px] font-mono tabular-nums shrink-0 leading-none ${
+              isDark ? 'text-slate-500' : 'text-slate-400'
+            }`}
+          >
+            {capacity} кВт⋅ч
+          </span>
         </div>
 
         <button
@@ -70,10 +66,14 @@ export const Header: React.FC<HeaderProps> = ({
             onOpenAddTrip();
           }}
           aria-label="Добавить поездку"
-          className="flex items-center gap-1.5 h-9 min-h-[44px] px-3 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold active:scale-95 transition-all shadow-sm shadow-teal-700/20"
+          title="Добавить поездку"
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full active:scale-95 transition-colors ${
+            isDark
+              ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+              : 'bg-white text-teal-800 border border-slate-200/90 hover:bg-teal-50 shadow-sm'
+          }`}
         >
-          <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span>Добавить</span>
+          <Plus className="w-4 h-4 stroke-[2.25]" />
         </button>
       </div>
     </header>

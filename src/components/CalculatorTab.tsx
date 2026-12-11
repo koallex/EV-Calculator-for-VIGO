@@ -2806,7 +2806,7 @@ export const CalculatorTab: React.FC<CalculatorTabProps> = ({
       id="calculator-tab-container"
       ref={shellRef}
       style={shellHeight ? { height: shellHeight, marginBottom: shellBleed ? -shellBleed : undefined } : undefined}
-      className={`calculator-map-shell relative isolate mx-auto h-[calc(var(--app-h)-11.5rem)] min-h-[360px] w-full overflow-hidden rounded-3xl border landscape:h-[var(--app-h)] landscape:min-h-[10rem] landscape:rounded-none landscape:border-0 ${
+      className={`calculator-map-shell relative isolate mx-auto h-[calc(var(--app-h)-10rem)] min-h-[360px] w-full overflow-hidden rounded-3xl border landscape:h-[var(--app-h)] landscape:min-h-[10rem] landscape:rounded-none landscape:border-0 ${
         isDark ? 'border-slate-800 bg-slate-950' : 'border-slate-200 bg-slate-100'
       }`}
     >
